@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PLIST_SRC="$ROOT_DIR/scripts/com.smarthunt.daily.plist"
-PLIST_DST="$HOME/Library/LaunchAgents/com.smarthunt.daily.plist"
+OLD_PLIST="$HOME/Library/LaunchAgents/com.smarthunt.daily.plist"
+PLIST_SRC="$ROOT_DIR/scripts/com.smarthunt.hourly.plist"
+PLIST_DST="$HOME/Library/LaunchAgents/com.smarthunt.hourly.plist"
 
 case "${1:-help}" in
   start)
@@ -21,20 +22,31 @@ case "${1:-help}" in
   search)
     curl -s -X POST http://127.0.0.1:8000/api/jobs/discover | python3 -m json.tool
     ;;
-  daily)
-    cd "$ROOT_DIR" && "$ROOT_DIR/.venv/bin/python" -m scripts.daily_run
+  hourly|daily)
+    cd "$ROOT_DIR" && "$ROOT_DIR/.venv/bin/python" -m scripts.hourly_run
     ;;
   logs)
-    tail -n 50 "$ROOT_DIR/logs/daily_run.log" "$ROOT_DIR/logs/daily_run.err" 2>/dev/null || echo "No logs yet."
+    tail -n 50 "$ROOT_DIR/logs/hourly_run.log" "$ROOT_DIR/logs/hourly_run.err" 2>/dev/null || echo "No logs yet."
     ;;
-  restart-scheduler)
+  start-scheduler|restart-scheduler)
     mkdir -p "$HOME/Library/LaunchAgents" "$ROOT_DIR/logs"
+    if [[ -f "$OLD_PLIST" ]]; then
+      launchctl unload "$OLD_PLIST" 2>/dev/null || true
+      rm -f "$OLD_PLIST"
+    fi
     cp "$PLIST_SRC" "$PLIST_DST"
     launchctl unload "$PLIST_DST" 2>/dev/null || true
     launchctl load "$PLIST_DST"
-    echo "Scheduler loaded (8:00 AM IST daily)."
+    echo "Hourly scheduler loaded (every 3600 seconds)."
+    ;;
+  stop-scheduler)
+    launchctl unload "$PLIST_DST" 2>/dev/null || true
+    echo "Hourly scheduler stopped."
+    ;;
+  scheduler-status)
+    launchctl list | grep smarthunt || echo "No smarthunt launchd job loaded."
     ;;
   *)
-    echo "Usage: $0 {start|stop|search|daily|logs|restart-scheduler}"
+    echo "Usage: $0 {start|stop|search|hourly|logs|start-scheduler|stop-scheduler|restart-scheduler|scheduler-status}"
     ;;
 esac

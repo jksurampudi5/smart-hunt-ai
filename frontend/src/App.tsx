@@ -12,6 +12,7 @@ const SECTIONS = [
   "Candidate Profile",
   "Interview Preparation",
   "Daily Reports",
+  "Scheduler",
 ] as const;
 
 type Section = (typeof SECTIONS)[number];
@@ -79,6 +80,7 @@ export default function App() {
   const [resumes, setResumes] = useState<ResumeVersion[]>([]);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [reports, setReports] = useState<DailyReport[]>([]);
+  const [scheduler, setScheduler] = useState<any>(null);
   const [bulkItems, setBulkItems] = useState<any[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [profile, setProfile] = useState<Record<string, string>>({});
@@ -89,7 +91,7 @@ export default function App() {
 
   const loadData = async () => {
     try {
-      const [jRes, mRes, rRes, aRes, pRes, repRes, bRes] = await Promise.all([
+      const [jRes, mRes, rRes, aRes, pRes, repRes, bRes, sRes] = await Promise.all([
         fetch(`${API}/api/jobs?limit=100`),
         fetch(`${API}/api/metrics`),
         fetch(`${API}/api/resumes`),
@@ -97,6 +99,7 @@ export default function App() {
         fetch(`${API}/api/profile`),
         fetch(`${API}/api/reports`),
         fetch(`${API}/api/resumes/bulk-review`),
+        fetch(`${API}/api/scheduler/status`),
       ]);
       if (jRes.ok) setJobs((await jRes.json()).jobs || []);
       if (mRes.ok) setMetrics(await mRes.json());
@@ -109,6 +112,7 @@ export default function App() {
       }
       if (repRes.ok) setReports((await repRes.json()).reports || []);
       if (bRes.ok) setBulkItems((await bRes.json()).items || []);
+      if (sRes.ok) setScheduler(await sRes.json());
     } catch {
       setStatusMsg("Backend offline. Run ./scripts/smarthunt.sh start");
     }
@@ -393,6 +397,36 @@ export default function App() {
         {section === "Interview Preparation" && (
           <div className="card">
             <p>Select a job and call <code>POST /api/jobs/&lt;id&gt;/interview-prep</code> to generate JD-prioritized SQL, PySpark, AWS, Databricks, and Snowflake questions.</p>
+          </div>
+        )}
+
+        {section === "Scheduler" && scheduler && (
+          <div>
+            <div className="filters">
+              <button
+                className="primary"
+                onClick={async () => {
+                  await fetch(`${API}/api/scheduler/${scheduler.enabled ? "pause" : "resume"}`, { method: "POST" });
+                  loadData();
+                }}
+              >
+                {scheduler.enabled ? "Pause Hourly Scheduler" : "Resume Hourly Scheduler"}
+              </button>
+            </div>
+            <div className="grid" style={{ marginBottom: "16px" }}>
+              <div className="card"><span>Status</span><strong>{scheduler.enabled ? "Enabled (3600s)" : "Paused"}</strong></div>
+              <div className="card"><span>Last Run</span><strong style={{ fontSize: "0.9rem" }}>{scheduler.last_run?.started_at || "None"}</strong></div>
+              <div className="card"><span>Next Scheduled</span><strong style={{ fontSize: "0.9rem" }}>{scheduler.next_execution || "Paused"}</strong></div>
+              <div className="card"><span>Last Discovered</span><strong>{scheduler.last_run?.jobs_discovered ?? 0}</strong></div>
+              <div className="card"><span>Resumes Generated</span><strong>{scheduler.last_run?.resumes_generated ?? 0}</strong></div>
+            </div>
+            <div className="job-list">
+              {(scheduler.history || []).map((h: any) => (
+                <div key={h.id} className="card">
+                  <strong>{h.started_at}</strong> — {h.status} ({h.duration_seconds}s) | Discovered: {h.jobs_discovered}, Resumes: {h.resumes_generated}, Errors: {(h.errors || []).length}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </main>

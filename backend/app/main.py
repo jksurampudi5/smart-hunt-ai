@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import datetime
 import json
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
@@ -293,3 +294,53 @@ async def api_batch_submit(
         "dry_run": dry_run,
         "results": results,
     }
+
+
+@app.get("/api/scheduler/status")
+def api_scheduler_status():
+    init_db()
+    with get_db() as conn:
+        state = conn.execute("SELECT paused, updated_at FROM scheduler_state WHERE id = 1").fetchone()
+        runs = conn.execute(
+            "SELECT * FROM scheduler_runs ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+    paused = bool(state and state["paused"])
+    history = []
+    for r in runs:
+        item = dict(r)
+        item["errors"] = json.loads(item.get("errors_json") or "[]")
+        history.append(item)
+    last_run = history[0] if history else None
+    next_exec = None
+    if last_run and last_run.get("started_at") and not paused:
+        dt = datetime.datetime.fromisoformat(last_run["started_at"])
+        next_exec = (dt + datetime.timedelta(seconds=3600)).isoformat()
+    return {
+        "enabled": not paused,
+        "interval_seconds": 3600,
+        "last_run": last_run,
+        "next_execution": next_exec,
+        "history": history,
+    }
+
+
+@app.post("/api/scheduler/pause")
+def api_scheduler_pause():
+    init_db()
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO scheduler_state (id, paused, updated_at) VALUES (1, 1, datetime('now')) ON CONFLICT(id) DO UPDATE SET paused = 1, updated_at = datetime('now')"
+        )
+        conn.commit()
+    return {"enabled": False}
+
+
+@app.post("/api/scheduler/resume")
+def api_scheduler_resume():
+    init_db()
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO scheduler_state (id, paused, updated_at) VALUES (1, 0, datetime('now')) ON CONFLICT(id) DO UPDATE SET paused = 0, updated_at = datetime('now')"
+        )
+        conn.commit()
+    return {"enabled": True}

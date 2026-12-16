@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.smarthunt.hourly</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/jayakrishna/Desktop/job2026/.venv/bin/python</string>
+        <string>-m</string>
+        <string>scripts.hourly_run</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/jayakrishna/Desktop/job2026</string>
+    <key>StartInterval</key>
+    <integer>3600</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/jayakrishna/Desktop/job2026/logs/hourly_run.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/jayakrishna/Desktop/job2026/logs/hourly_run.err</string>
+</dict>
+</plist>

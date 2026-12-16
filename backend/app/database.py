@@ -69,6 +69,24 @@ CREATE TABLE IF NOT EXISTS daily_reports (
     report_markdown TEXT NOT NULL,
     created_at TEXT DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS scheduler_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    duration_seconds REAL DEFAULT 0.0,
+    status TEXT NOT NULL,
+    jobs_discovered INTEGER DEFAULT 0,
+    resumes_generated INTEGER DEFAULT 0,
+    applications_processed INTEGER DEFAULT 0,
+    errors_json TEXT DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS scheduler_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    paused INTEGER DEFAULT 0,
+    updated_at TEXT DEFAULT (datetime('now'))
+);
 """
 
 
