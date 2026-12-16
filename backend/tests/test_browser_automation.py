@@ -69,3 +69,22 @@ def test_captcha_detection_blocks_submission(tmp_path):
     res = asyncio.run(_run())
     assert res["status"] == "Manual Action Required"
     assert "CAPTCHA" in res["reason"]
+
+
+def test_path_traversal_blocked_on_safe_data_file():
+    from fastapi import HTTPException
+    from backend.app.main import _safe_data_file
+
+    with pytest.raises(HTTPException) as exc:
+        _safe_data_file("/etc/passwd")
+    assert exc.value.status_code == 404
+
+
+def test_live_submit_requires_explicit_confirmation():
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+
+    client = TestClient(app)
+    resp = client.post("/api/applications/1/automate?dry_run=false")
+    assert resp.status_code == 400
+    assert "confirm_submit=true" in resp.json()["detail"]

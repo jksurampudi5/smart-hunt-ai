@@ -208,7 +208,14 @@ def api_browser_prepare(job_id: int):
 
 
 @app.post("/api/applications/{job_id}/automate")
-async def api_browser_automate(job_id: int, dry_run: bool = True):
+async def api_browser_automate(
+    job_id: int, dry_run: bool = True, confirm_submit: bool = False
+):
+    if not dry_run and not confirm_submit:
+        raise HTTPException(
+            status_code=400,
+            detail="Live submission requires explicit confirm_submit=true",
+        )
     try:
         return await run_browser_application_prep(job_id, dry_run=dry_run)
     except ValueError as exc:
