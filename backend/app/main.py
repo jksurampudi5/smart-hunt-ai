@@ -3,6 +3,7 @@ import json
 from fastapi import FastAPI
 
 from .agents.discovery import fetch_greenhouse_board, fetch_lever_board, save_jobs
+from .agents.matcher import match_all_jobs
 from .config import settings
 from .database import get_db, init_db
 
@@ -60,4 +61,11 @@ async def discover_jobs():
         except Exception as exc:
             errors.append({"source": src["company"], "error": str(exc)})
     stats = save_jobs(all_jobs)
-    return {"discovered": len(all_jobs), **stats, "errors": errors}
+    matched = match_all_jobs()
+    return {"discovered": len(all_jobs), **stats, "matched": matched, "errors": errors}
+
+
+@app.post("/api/jobs/match")
+def run_matching():
+    updated = match_all_jobs()
+    return {"matched": updated}
