@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..config import settings
 from ..database import get_db
 from .profile import get_candidate_profile
 
@@ -114,7 +115,7 @@ def classify_application_readiness(
         classification = "Expired Job"
     elif job["source"] not in {"greenhouse", "lever"}:
         classification = "Unsupported Application Portal"
-    elif not res_row or not res_row["pdf_path"] or not Path(res_row["pdf_path"]).exists():
+    elif not settings.canonical_resume_pdf.exists():
         classification = "Manual Action Required"
     elif prof["missing_fields"]:
         classification = "Pending Candidate Information"
@@ -154,8 +155,8 @@ async def run_browser_application_prep(
         res_row = conn.execute(
             "SELECT * FROM resume_versions WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,)
         ).fetchone()
-    pdf_path = Path(res_row["pdf_path"])
-    cl_pdf_path = pdf_path.parent / "cover_letter.pdf"
+    pdf_path = settings.canonical_resume_pdf
+    cl_pdf_path = Path(res_row["pdf_path"]).parent / "cover_letter.pdf" if res_row and res_row["pdf_path"] else None
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)

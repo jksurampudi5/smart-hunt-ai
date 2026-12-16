@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     environment: str = "local"
     db_path: Path = BASE_DIR / "data" / "smarthunt.db"
     resume_master_path: Path = BASE_DIR / "data" / "resume_master.json"
+    canonical_resume_pdf: Path = BASE_DIR / "data" / "master_resume" / "jayakrishna_surampudi_data_engineer_3yoe.pdf"
     candidate_profile_path: Path = BASE_DIR / "data" / "candidate_profile.json"
     resumes_output_dir: Path = BASE_DIR / "data" / "resumes"
     generated_resumes_dir: Path = BASE_DIR / "data" / "generated_resumes"
