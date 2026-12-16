@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Checkout private data repo
-        if: ${{ secrets.DATA_REPO_TOKEN != '' && vars.DATA_REPO != '' }}
+        if: ${{ vars.DATA_REPO != '' }}
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.DATA_REPO }}
@@ -55,7 +55,7 @@ jobs:
           cat run_output.json >> $GITHUB_STEP_SUMMARY
 
       - name: Commit & push updated state to private data repo
-        if: ${{ secrets.DATA_REPO_TOKEN != '' && vars.DATA_REPO != '' }}
+        if: ${{ vars.DATA_REPO != '' }}
         run: |
           cd data
           git config user.name "Smart Hunt AI Bot"
