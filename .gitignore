@@ -1,0 +1,29 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Personal Data, Resume & Local DB (Never commit)
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.pdf
+*.docx
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
