@@ -10,19 +10,17 @@ from .agents.application import (
     prepare_application,
     update_application_status,
 )
-from .agents.discovery import fetch_greenhouse_board, fetch_lever_board, save_jobs
+from .agents.discovery import (
+    DEFAULT_SOURCES,
+    fetch_greenhouse_board,
+    fetch_lever_board,
+    save_jobs,
+)
 from .agents.interview import generate_interview_prep
 from .agents.matcher import match_all_jobs
 from .agents.resume_ai import generate_tailored_resume
 from .config import settings
 from .database import get_db, init_db
-
-
-DEFAULT_SOURCES = [
-    {"type": "greenhouse", "token": "databricks", "company": "Databricks"},
-    {"type": "greenhouse", "token": "airbnb", "company": "Airbnb"},
-    {"type": "lever", "token": "atlassian", "company": "Atlassian"},
-]
 
 
 @asynccontextmanager

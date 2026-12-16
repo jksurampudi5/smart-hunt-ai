@@ -10,6 +10,17 @@ from bs4 import BeautifulSoup
 from ..database import get_db
 from ..models.job import JobCreate
 
+DEFAULT_SOURCES = [
+    {"type": "greenhouse", "token": "databricks", "company": "Databricks"},
+    {"type": "greenhouse", "token": "airbnb", "company": "Airbnb"},
+    {"type": "greenhouse", "token": "stripe", "company": "Stripe"},
+    {"type": "greenhouse", "token": "coinbase", "company": "Coinbase"},
+    {"type": "greenhouse", "token": "groww", "company": "Groww"},
+    {"type": "greenhouse", "token": "rubrik", "company": "Rubrik"},
+    {"type": "greenhouse", "token": "fivetran", "company": "Fivetran"},
+    {"type": "lever", "token": "palantir", "company": "Palantir"},
+]
+
 TARGET_SKILLS = [
     "python", "sql", "pyspark", "apache spark", "spark sql", "aws glue",
     "aws s3", "aws lambda", "aws iam", "aws dms", "athena", "databricks",
@@ -18,8 +29,15 @@ TARGET_SKILLS = [
 ]
 
 ROLE_KEYWORDS = [
-    "data engineer", "senior data engineer", "big data", "analytics engineer",
-    "etl", "lakehouse", "spark", "databricks",
+    "data engineer", "senior data engineer", "cloud data engineer",
+    "python data engineer", "pyspark", "spark engineer", "aws data engineer",
+    "databricks engineer", "snowflake data engineer", "etl developer",
+    "data platform engineer", "big data", "lakehouse",
+]
+
+EXCLUDED_ROLE_KEYWORDS = [
+    "data analyst", "business analyst", "ml researcher", "frontend",
+    "data scientist", "recruiter", "account executive", "sales",
 ]
 
 
@@ -63,6 +81,8 @@ def extract_experience(text: str) -> str:
 
 def is_relevant_role(title: str) -> bool:
     lower = title.lower()
+    if any(ex in lower for ex in EXCLUDED_ROLE_KEYWORDS):
+        return False
     return any(kw in lower for kw in ROLE_KEYWORDS)
 
 
@@ -122,8 +142,12 @@ def parse_lever_jobs(company: str, payload: list[dict[str, Any]]) -> list[JobCre
 def save_jobs(jobs: list[JobCreate], db_path: Path | None = None) -> dict[str, int]:
     inserted = 0
     duplicates = 0
+    skipped_invalid = 0
     with get_db(db_path) as conn:
         for job in jobs:
+            if not job.apply_url or not job.apply_url.startswith("http") or not job.description.strip():
+                skipped_invalid += 1
+                continue
             d_hash = compute_dedup_hash(job.company, job.title, job.apply_url)
             try:
                 conn.execute(
@@ -156,7 +180,7 @@ def save_jobs(jobs: list[JobCreate], db_path: Path | None = None) -> dict[str, i
             except Exception:
                 duplicates += 1
         conn.commit()
-    return {"inserted": inserted, "duplicates": duplicates}
+    return {"inserted": inserted, "duplicates": duplicates, "skipped_invalid": skipped_invalid}
 
 
 async def fetch_greenhouse_board(board_token: str, company_name: str) -> list[JobCreate]:

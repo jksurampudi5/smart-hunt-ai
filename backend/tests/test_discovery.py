@@ -39,10 +39,10 @@ def test_parse_greenhouse_and_deduplicate(tmp_path):
     assert "snowflake" in job.required_skills
 
     first_save = save_jobs(jobs, db_file)
-    assert first_save == {"inserted": 1, "duplicates": 0}
+    assert first_save == {"inserted": 1, "duplicates": 0, "skipped_invalid": 0}
 
     second_save = save_jobs(jobs, db_file)
-    assert second_save == {"inserted": 0, "duplicates": 1}
+    assert second_save == {"inserted": 0, "duplicates": 1, "skipped_invalid": 0}
 
     with get_db(db_file) as conn:
         count = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]

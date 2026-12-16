@@ -58,13 +58,20 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
     eligibility_concerns = []
     if min_yrs is None:
         exp_score = 8.0
+        exp_status = "Not specified"
+    elif min_yrs < 2:
+        exp_score = 8.0
+        exp_status = "Below target"
     elif min_yrs <= 4:
         exp_score = 10.0
+        exp_status = "Suitable"
     elif min_yrs <= 6:
         exp_score = 6.0
+        exp_status = "Above target"
         exp_mismatch = f"Requires {min_yrs}+ years (candidate target: 3-4 years)"
     else:
         exp_score = 2.0
+        exp_status = "Above target"
         exp_mismatch = f"Requires {min_yrs}+ years (exceeds 3-4 years target)"
         eligibility_concerns.append(exp_mismatch)
 
@@ -75,6 +82,7 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
     reasons = [
         f"Matched {len(matched)}/{len(req_skills)} required skills",
         f"Role fit: {job.get('title')}",
+        f"Experience: {exp_status}",
         f"Location/Arrangement: {job.get('location') or 'Unspecified'} ({job.get('work_arrangement')})",
     ]
     if exp_mismatch:
@@ -84,6 +92,7 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
         "overall_match": overall,
         "skills_matched": matched,
         "skills_missing": missing,
+        "experience_status": exp_status,
         "experience_mismatch": exp_mismatch,
         "eligibility_concerns": eligibility_concerns,
         "reasons": reasons,
