@@ -15,16 +15,24 @@ except ImportError:
     PLAYWRIGHT_AVAILABLE = False
 
 CONFIRMATION_PHRASES = [
-    "thank you",
+    "thank you for applying",
     "thanks for applying",
     "application submitted",
     "application confirmed",
+    "application has been submitted",
     "successfully submitted",
     "we have received your application",
     "received your application",
-    "confirmation",
-    "reference",
-    "ref-",
+]
+
+ERROR_INDICATORS = [
+    "validation error",
+    "is required",
+    "please fix",
+    "submission failed",
+    "error occurred",
+    "could not submit",
+    "invalid input",
 ]
 
 SECURITY_CHALLENGE_PHRASES = [
@@ -146,16 +154,32 @@ async def fill_form_on_page(
         await page.wait_for_timeout(400)
         body_text = (await page.locator("body").inner_text()).strip()
         body_lower = body_text.lower()
+        final_url = page.url
+        page_title = await page.title()
+
+        if any(err in body_lower for err in ERROR_INDICATORS):
+            return {
+                "status": "Submission Failed",
+                "fields_completed": completed,
+                "confirmation": None,
+                "final_url": final_url,
+                "page_title": page_title,
+                "reason": f"Portal validation/error detected: {body_text[:150]}",
+            }
         if any(phrase in body_lower for phrase in CONFIRMATION_PHRASES):
             return {
                 "status": "Submitted",
                 "fields_completed": completed,
                 "confirmation": body_text[:250],
+                "final_url": final_url,
+                "page_title": page_title,
             }
         return {
             "status": "Submission Failed",
             "fields_completed": completed,
             "confirmation": None,
+            "final_url": final_url,
+            "page_title": page_title,
             "reason": f"No employer confirmation detected: {body_text[:150]}",
         }
 
@@ -181,7 +205,7 @@ def classify_application_readiness(
         ).fetchone()
 
     ver_status = (job["verification_status"] if "verification_status" in job.keys() else None) or ""
-    if app_row and app_row["status"] in {"Submitted", "Applied", "Submission In Progress"}:
+    if app_row and app_row["status"] in {"Submitted", "Applied", "Submission In Progress", "Submission Outcome Unknown"}:
         classification = "Duplicate Application"
     elif job["is_expired"] or ver_status in {"CLOSED", "EXPIRED", "URL_ERROR"}:
         classification = "Expired Job" if ver_status != "URL_ERROR" else "URL_ERROR"
@@ -203,6 +227,8 @@ def classify_application_readiness(
         if res_row and res_row["pdf_path"] and Path(res_row["pdf_path"]).exists()
         else None
     )
+    cl_path = Path(res_row["pdf_path"]).parent / "cover_letter.pdf" if res_row and res_row["pdf_path"] else None
+    cover_letter_sha256 = compute_file_sha256(cl_path) if cl_path and cl_path.exists() else None
 
     return {
         "job_id": job_id,
@@ -213,6 +239,7 @@ def classify_application_readiness(
         "resume_version_id": res_row["id"] if res_row else None,
         "pdf_path": res_row["pdf_path"] if res_row else None,
         "pdf_sha256": pdf_sha256,
+        "cover_letter_sha256": cover_letter_sha256,
         "classification": classification,
         "missing_fields": prof["missing_fields"],
         "optional_missing_fields": prof.get("optional_missing_fields", []),
@@ -220,25 +247,38 @@ def classify_application_readiness(
     }
 
 
-def build_batch_snapshot(db_path: Path | None = None) -> dict[str, Any]:
+def build_batch_snapshot(
+    db_path: Path | None = None,
+    resume_path: Path | None = None,
+    profile_path: Path | None = None,
+) -> dict[str, Any]:
+    prof = get_candidate_profile(resume_path=resume_path, profile_path=profile_path)
+    profile_sha256 = hashlib.sha256(
+        json.dumps(prof["profile"], sort_keys=True).encode("utf-8")
+    ).hexdigest()
     with get_db(db_path) as conn:
         rows = conn.execute(
             "SELECT job_id FROM applications WHERE status = 'Ready to Submit' ORDER BY job_id ASC"
         ).fetchall()
     ready_items = []
     excluded_items = []
-    hash_parts = []
+    hash_parts = [f"profile:{profile_sha256}"]
     for r in rows:
-        info = classify_application_readiness(r["job_id"], db_path=db_path)
+        info = classify_application_readiness(
+            r["job_id"], db_path=db_path, resume_path=resume_path, profile_path=profile_path
+        )
         if info["classification"] == "Ready to Submit":
             ready_items.append(info)
-            hash_parts.append(f"{info['job_id']}:{info['resume_version_id']}:{info['pdf_sha256']}")
+            hash_parts.append(
+                f"{info['job_id']}:{info['apply_url']}:{info['resume_version_id']}:{info['pdf_sha256']}:{info['cover_letter_sha256']}"
+            )
         else:
             excluded_items.append(info)
 
     snapshot_hash = hashlib.sha256("|".join(hash_parts).encode("utf-8")).hexdigest()
     return {
         "snapshot_hash": snapshot_hash,
+        "profile_sha256": profile_sha256,
         "ready_count": len(ready_items),
         "excluded_count": len(excluded_items),
         "ready_items": ready_items,
@@ -267,7 +307,11 @@ async def run_browser_application_prep(
     cl_pdf_path = pdf_path.parent / "cover_letter.pdf"
     res_version_id = readiness["resume_version_id"]
 
+    submit_clicked = False
+
     def _mark_in_progress() -> None:
+        nonlocal submit_clicked
+        submit_clicked = True
         with get_db(db_path) as conn:
             conn.execute(
                 "UPDATE applications SET status = 'Submission In Progress', updated_at = datetime('now') WHERE job_id = ?",
@@ -289,7 +333,8 @@ async def run_browser_application_prep(
                 on_before_submit=None if dry_run else _mark_in_progress,
             )
         except Exception as exc:
-            result = {"status": "Manual Action Required", "fields_completed": [], "confirmation": None, "reason": str(exc)}
+            status = "Submission Outcome Unknown" if submit_clicked else "Manual Action Required"
+            result = {"status": status, "fields_completed": [], "confirmation": None, "reason": str(exc)}
         finally:
             await browser.close()
 

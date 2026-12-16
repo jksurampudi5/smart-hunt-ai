@@ -15,6 +15,7 @@ ALLOWED_STATUSES = {
     "Pending Candidate Information",
     "Ready to Submit",
     "Submission In Progress",
+    "Submission Outcome Unknown",
     "Submitted",
     "Applied",
     "Submission Failed",

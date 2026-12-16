@@ -46,7 +46,7 @@ def test_mock_application_form_fill_and_upload(tmp_path):
     assert res["status"] == "Submitted"
     assert "resume_upload" in res["fields_completed"]
     assert "cover_letter_upload" in res["fields_completed"]
-    assert "REF-12345" in (res["confirmation"] or "")
+    assert "Application Confirmed" in (res["confirmation"] or "")
 
 
 @pytest.mark.skipif(not PLAYWRIGHT_AVAILABLE, reason="Playwright not installed")
@@ -154,3 +154,46 @@ def test_batch_snapshot_mismatch_rejected():
     resp = client.post("/api/applications/batch-submit?dry_run=false&confirm_batch=true&snapshot_hash=stale_hash")
     assert resp.status_code == 409
     assert "snapshot mismatch" in resp.json()["detail"].lower()
+
+
+def test_crash_and_snapshot_invalidation(tmp_path):
+    import json
+    from backend.app.agents.application import bulk_decide_applications, update_application_status
+    from backend.app.agents.browser_prep import build_batch_snapshot, classify_application_readiness
+    from backend.app.agents.discovery import parse_greenhouse_jobs, save_jobs
+    from backend.app.agents.resume_ai import generate_tailored_resume
+    from backend.app.database import init_db
+
+    db_file = tmp_path / "crash_test.db"
+    init_db(db_file)
+    jobs = parse_greenhouse_jobs(
+        "Databricks",
+        {
+            "jobs": [
+                {
+                    "id": 5001,
+                    "title": "Data Engineer",
+                    "location": {"name": "Bangalore, India"},
+                    "content": "<p>Python, PySpark.</p>",
+                    "absolute_url": "https://boards.greenhouse.io/databricks/jobs/5001",
+                }
+            ]
+        },
+    )
+    save_jobs(jobs, db_file)
+    generate_tailored_resume(1, db_path=db_file, output_dir=tmp_path / "gen")
+    bulk_decide_applications([1], "approve", db_path=db_file)
+
+    prof_file = tmp_path / "profile.json"
+    prof_file.write_text(json.dumps({"notice_period": "30 days"}), encoding="utf-8")
+    snap1 = build_batch_snapshot(db_path=db_file, profile_path=prof_file)
+
+    # Changing candidate profile invalidates snapshot_hash
+    prof_file.write_text(json.dumps({"notice_period": "60 days"}), encoding="utf-8")
+    snap2 = build_batch_snapshot(db_path=db_file, profile_path=prof_file)
+    assert snap1["snapshot_hash"] != snap2["snapshot_hash"]
+
+    # Submission In Progress / Submission Outcome Unknown blocks auto-retry
+    update_application_status(1, "Submission Outcome Unknown", db_path=db_file)
+    readiness = classify_application_readiness(1, db_path=db_file, profile_path=prof_file)
+    assert readiness["classification"] == "Duplicate Application"
