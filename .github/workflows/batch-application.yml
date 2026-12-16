@@ -33,7 +33,7 @@ on:
         type: string
 
 concurrency:
-  group: smart-hunt-batch
+  group: smart-hunt-data-state
   cancel-in-progress: false
 
 permissions:

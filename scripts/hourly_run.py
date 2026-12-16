@@ -2,9 +2,17 @@ import asyncio
 import datetime
 import fcntl
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
+
+from backend.app.agents.application import update_application_status
+from backend.app.agents.browser_prep import (
+    classify_application_readiness,
+    passes_standing_authorization,
+    run_browser_application_prep,
+)
 
 from backend.app.agents.discovery import (
     DEFAULT_SOURCES,
@@ -101,6 +109,26 @@ async def run_hourly_cycle(db_path: Path | None = None) -> dict[str, Any]:
                     resumes_generated += 1
             except Exception as exc:
                 errors.append({"job_id": str(r["id"]), "error": str(exc)})
+
+        # Unattended submission within standing authorization rules (only when UNATTENDED_SUBMIT=true)
+        if os.environ.get("UNATTENDED_SUBMIT", "false").lower() == "true":
+            with get_db(db_path) as conn:
+                unattempted = conn.execute(
+                    """
+                    SELECT j.* FROM jobs j
+                    LEFT JOIN applications a ON a.job_id = j.id
+                    WHERE a.id IS NULL
+                    """
+                ).fetchall()
+            for j in unattempted:
+                job_dict = dict(j)
+                readiness = classify_application_readiness(job_dict["id"], db_path=db_path)
+                ok, reason = passes_standing_authorization(job_dict, readiness)
+                if ok:
+                    await run_browser_application_prep(job_dict["id"], db_path=db_path, dry_run=False)
+                    apps_processed += 1
+                else:
+                    update_application_status(job_dict["id"], "Manual Action Required", reason, db_path=db_path)
 
         ended_dt = datetime.datetime.now(datetime.timezone.utc)
         duration = round(time.monotonic() - t0, 2)

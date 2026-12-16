@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: smart-hunt-hourly
+  group: smart-hunt-data-state
   cancel-in-progress: false
 
 permissions:
@@ -46,6 +46,8 @@ jobs:
 
       - name: Run hourly job discovery, matching & resume generation
         id: hourly
+        env:
+          UNATTENDED_SUBMIT: "true"
         run: |
           if [ ! -f data/resume_master.json ]; then
             echo "Private data/resume_master.json not found. Skipping run safely."

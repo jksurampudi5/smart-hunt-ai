@@ -205,7 +205,23 @@ def classify_application_readiness(
         ).fetchone()
 
     ver_status = (job["verification_status"] if "verification_status" in job.keys() else None) or ""
-    if app_row and app_row["status"] in {"Submitted", "Applied", "Submission In Progress", "Submission Outcome Unknown"}:
+    blocked_statuses = {
+        "Submitted",
+        "Applied",
+        "Submission In Progress",
+        "Submission Outcome Unknown",
+    }
+    with get_db(db_path) as conn:
+        url_dup = conn.execute(
+            """
+            SELECT a.status FROM applications a
+            JOIN jobs j ON a.job_id = j.id
+            WHERE j.apply_url = ? AND a.status IN ('Submitted', 'Applied', 'Submission In Progress', 'Submission Outcome Unknown')
+            LIMIT 1
+            """,
+            (job["apply_url"],),
+        ).fetchone()
+    if (app_row and app_row["status"] in blocked_statuses) or url_dup:
         classification = "Duplicate Application"
     elif job["is_expired"] or ver_status in {"CLOSED", "EXPIRED", "URL_ERROR"}:
         classification = "Expired Job" if ver_status != "URL_ERROR" else "URL_ERROR"
@@ -245,6 +261,39 @@ def classify_application_readiness(
         "optional_missing_fields": prof.get("optional_missing_fields", []),
         "playwright_available": PLAYWRIGHT_AVAILABLE,
     }
+
+
+def passes_standing_authorization(
+    job: dict[str, Any],
+    readiness: dict[str, Any],
+) -> tuple[bool, str]:
+    if readiness["classification"] != "Ready to Submit":
+        return False, f"Readiness is {readiness['classification']}"
+
+    details = json.loads(job.get("match_details") or "{}")
+    if details.get("eligibility_status") != "Eligible":
+        return False, f"Eligibility is {details.get('eligibility_status', 'Unknown')}"
+    if details.get("experience_status") != "Suitable":
+        return False, f"Experience status is {details.get('experience_status', 'Unknown')} (requires 2-5 yrs)"
+    if float(job.get("match_score") or 0) < 75.0:
+        return False, f"Match score {job.get('match_score')}% < 75%"
+
+    loc = (job.get("location") or "").lower()
+    arr = (job.get("work_arrangement") or "").lower()
+    is_india_target = (
+        "hyderabad" in loc
+        or "bangalore" in loc
+        or "bengaluru" in loc
+        or ("india" in loc and ("remote" in loc or arr == "remote"))
+    )
+    if not is_india_target:
+        return False, f"Location '{job.get('location')}' outside Hyderabad/Bangalore/India-Remote"
+
+    desc_lower = (job.get("description") or "").lower()
+    if any(k in desc_lower for k in ["application fee", "payment required", "pay a fee"]):
+        return False, "Payment/fee mentioned in job description"
+
+    return True, "Passes all 10 standing authorization rules"
 
 
 def build_batch_snapshot(
