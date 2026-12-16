@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,38 @@ try:
     PLAYWRIGHT_AVAILABLE = True
 except ImportError:
     PLAYWRIGHT_AVAILABLE = False
+
+CONFIRMATION_PHRASES = [
+    "thank you",
+    "thanks for applying",
+    "application submitted",
+    "application confirmed",
+    "successfully submitted",
+    "we have received your application",
+    "received your application",
+    "confirmation",
+    "reference",
+    "ref-",
+]
+
+SECURITY_CHALLENGE_PHRASES = [
+    "captcha",
+    "recaptcha",
+    "hcaptcha",
+    "turnstile",
+    "two-factor",
+    "2fa",
+    "verification code",
+    "sign in to continue",
+]
+
+
+def compute_file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 async def inspect_application_form(url: str) -> dict[str, Any]:
@@ -31,7 +64,7 @@ async def inspect_application_form(url: str) -> dict[str, Any]:
             "els => els.map(e => ({tag: e.tagName, name: e.name || e.id || '', type: e.type || ''}))",
         )
         content = (await page.content()).lower()
-        has_captcha = any(k in content for k in ["captcha", "recaptcha", "hcaptcha", "turnstile"])
+        has_captcha = any(k in content for k in SECURITY_CHALLENGE_PHRASES)
         await browser.close()
         return {
             "playwright_available": True,
@@ -46,11 +79,17 @@ async def fill_form_on_page(
     resume_pdf: Path,
     cover_letter_pdf: Path | None = None,
     submit: bool = False,
+    on_before_submit: Any = None,
 ) -> dict[str, Any]:
     content = (await page.content()).lower()
-    has_captcha = any(k in content for k in ["captcha", "recaptcha", "hcaptcha", "turnstile"])
-    if has_captcha:
-        return {"status": "Manual Action Required", "fields_completed": [], "confirmation": None, "reason": "CAPTCHA detected"}
+    for challenge in SECURITY_CHALLENGE_PHRASES:
+        if challenge in content:
+            return {
+                "status": "Manual Action Required",
+                "fields_completed": [],
+                "confirmation": None,
+                "reason": f"Security challenge detected ({challenge})",
+            }
 
     field_map = {
         "input[name*='name' i], input[id*='name' i]": profile.get("full_name", ""),
@@ -79,14 +118,46 @@ async def fill_form_on_page(
             await cl_input.set_input_files(str(cover_letter_pdf))
             completed.append("cover_letter_upload")
 
-    confirmation = None
+    # Check for any unfilled required text/select/textarea fields
+    unfilled_required = await page.eval_on_selector_all(
+        "input[required]:not([type='file']):not([type='hidden']), select[required], textarea[required]",
+        "els => els.filter(e => !e.value || !e.value.trim()).map(e => e.name || e.id || e.tagName)",
+    )
+    if unfilled_required:
+        return {
+            "status": "Pending Candidate Information",
+            "fields_completed": completed,
+            "confirmation": None,
+            "reason": f"Missing required form fields: {', '.join(unfilled_required)}",
+        }
+
     if submit:
         btn = page.locator("button[type='submit'], input[type='submit']").first
-        if await btn.count() > 0:
-            await btn.click()
-            await page.wait_for_timeout(300)
-            confirmation = await page.locator("body").inner_text()
-            return {"status": "Submitted", "fields_completed": completed, "confirmation": confirmation[:200]}
+        if await btn.count() == 0:
+            return {
+                "status": "Manual Action Required",
+                "fields_completed": completed,
+                "confirmation": None,
+                "reason": "Submit button not found",
+            }
+        if on_before_submit:
+            on_before_submit()
+        await btn.click()
+        await page.wait_for_timeout(400)
+        body_text = (await page.locator("body").inner_text()).strip()
+        body_lower = body_text.lower()
+        if any(phrase in body_lower for phrase in CONFIRMATION_PHRASES):
+            return {
+                "status": "Submitted",
+                "fields_completed": completed,
+                "confirmation": body_text[:250],
+            }
+        return {
+            "status": "Submission Failed",
+            "fields_completed": completed,
+            "confirmation": None,
+            "reason": f"No employer confirmation detected: {body_text[:150]}",
+        }
 
     return {"status": "Application Prepared", "fields_completed": completed, "confirmation": None}
 
@@ -109,30 +180,69 @@ def classify_application_readiness(
             "SELECT * FROM resume_versions WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,)
         ).fetchone()
 
-    if app_row and app_row["status"] in {"Submitted", "Applied"}:
+    ver_status = (job["verification_status"] if "verification_status" in job.keys() else None) or ""
+    if app_row and app_row["status"] in {"Submitted", "Applied", "Submission In Progress"}:
         classification = "Duplicate Application"
-    elif job["is_expired"]:
-        classification = "Expired Job"
+    elif job["is_expired"] or ver_status in {"CLOSED", "EXPIRED", "URL_ERROR"}:
+        classification = "Expired Job" if ver_status != "URL_ERROR" else "URL_ERROR"
     elif job["source"] not in {"greenhouse", "lever"}:
         classification = "Unsupported Application Portal"
     elif not res_row or not res_row["pdf_path"] or not Path(res_row["pdf_path"]).exists():
         classification = "Manual Action Required"
     elif Path(res_row["pdf_path"]).name != "jayakrishna_surampudi_data_engineer_3yoe.pdf":
         classification = "Manual Action Required"
+    elif app_row and app_row["resume_version_id"] and app_row["resume_version_id"] != res_row["id"]:
+        classification = "Manual Action Required"
     elif prof["missing_fields"]:
         classification = "Pending Candidate Information"
     else:
         classification = "Ready to Submit"
+
+    pdf_sha256 = (
+        compute_file_sha256(Path(res_row["pdf_path"]))
+        if res_row and res_row["pdf_path"] and Path(res_row["pdf_path"]).exists()
+        else None
+    )
 
     return {
         "job_id": job_id,
         "company": job["company"],
         "title": job["title"],
         "apply_url": job["apply_url"],
+        "verification_status": ver_status or "UNVERIFIED",
+        "resume_version_id": res_row["id"] if res_row else None,
+        "pdf_path": res_row["pdf_path"] if res_row else None,
+        "pdf_sha256": pdf_sha256,
         "classification": classification,
         "missing_fields": prof["missing_fields"],
         "optional_missing_fields": prof.get("optional_missing_fields", []),
         "playwright_available": PLAYWRIGHT_AVAILABLE,
+    }
+
+
+def build_batch_snapshot(db_path: Path | None = None) -> dict[str, Any]:
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT job_id FROM applications WHERE status = 'Ready to Submit' ORDER BY job_id ASC"
+        ).fetchall()
+    ready_items = []
+    excluded_items = []
+    hash_parts = []
+    for r in rows:
+        info = classify_application_readiness(r["job_id"], db_path=db_path)
+        if info["classification"] == "Ready to Submit":
+            ready_items.append(info)
+            hash_parts.append(f"{info['job_id']}:{info['resume_version_id']}:{info['pdf_sha256']}")
+        else:
+            excluded_items.append(info)
+
+    snapshot_hash = hashlib.sha256("|".join(hash_parts).encode("utf-8")).hexdigest()
+    return {
+        "snapshot_hash": snapshot_hash,
+        "ready_count": len(ready_items),
+        "excluded_count": len(excluded_items),
+        "ready_items": ready_items,
+        "excluded_items": excluded_items,
     }
 
 
@@ -153,12 +263,17 @@ async def run_browser_application_prep(
         return {**readiness, "status": "Manual Action Required", "reason": "Playwright not installed"}
 
     prof = get_candidate_profile(resume_path=resume_path, profile_path=profile_path)
-    with get_db(db_path) as conn:
-        res_row = conn.execute(
-            "SELECT * FROM resume_versions WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,)
-        ).fetchone()
-    pdf_path = Path(res_row["pdf_path"])
+    pdf_path = Path(readiness["pdf_path"])
     cl_pdf_path = pdf_path.parent / "cover_letter.pdf"
+    res_version_id = readiness["resume_version_id"]
+
+    def _mark_in_progress() -> None:
+        with get_db(db_path) as conn:
+            conn.execute(
+                "UPDATE applications SET status = 'Submission In Progress', updated_at = datetime('now') WHERE job_id = ?",
+                (job_id,),
+            )
+            conn.commit()
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -166,7 +281,12 @@ async def run_browser_application_prep(
         try:
             await page.goto(readiness["apply_url"], wait_until="domcontentloaded", timeout=15000)
             result = await fill_form_on_page(
-                page, prof["profile"], pdf_path, cl_pdf_path, submit=not dry_run
+                page,
+                prof["profile"],
+                pdf_path,
+                cl_pdf_path,
+                submit=not dry_run,
+                on_before_submit=None if dry_run else _mark_in_progress,
             )
         except Exception as exc:
             result = {"status": "Manual Action Required", "fields_completed": [], "confirmation": None, "reason": str(exc)}
@@ -176,21 +296,25 @@ async def run_browser_application_prep(
     audit = {
         "job_id": job_id,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "resume_version_id": res_version_id,
+        "pdf_sha256": readiness["pdf_sha256"],
         "resume_file": str(pdf_path),
         "cover_letter_file": str(cl_pdf_path),
         **result,
     }
+    applied_sql = ", applied_at = datetime('now')" if result["status"] == "Submitted" else ""
     with get_db(db_path) as conn:
         conn.execute(
-            """
+            f"""
             INSERT INTO applications (job_id, status, resume_version_id, notes)
             VALUES (?, ?, ?, ?)
             ON CONFLICT(job_id) DO UPDATE SET
                 status = excluded.status,
                 notes = excluded.notes,
                 updated_at = datetime('now')
+                {applied_sql}
             """,
-            (job_id, result["status"], res_row["id"], json.dumps(audit)),
+            (job_id, result["status"], res_version_id, json.dumps(audit)),
         )
         conn.commit()
     return audit

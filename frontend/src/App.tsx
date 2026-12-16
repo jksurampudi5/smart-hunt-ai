@@ -166,15 +166,25 @@ export default function App() {
   };
 
   const runBatch = async (dryRun: boolean) => {
-    setStatusMsg(dryRun ? "Running batch dry-run..." : "Submitting approved batch...");
-    const url = dryRun
-      ? `${API}/api/applications/batch-submit?dry_run=true`
-      : `${API}/api/applications/batch-submit?dry_run=false&confirm_batch=true`;
+    setStatusMsg(dryRun ? "Running batch dry-run..." : "Verifying batch snapshot & submitting...");
+    let url = `${API}/api/applications/batch-submit?dry_run=true`;
+    if (!dryRun) {
+      const prevRes = await fetch(`${API}/api/applications/batch-preview`);
+      if (!prevRes.ok) {
+        setStatusMsg("Failed to fetch batch preview.");
+        return;
+      }
+      const prev = await prevRes.json();
+      url = `${API}/api/applications/batch-submit?dry_run=false&confirm_batch=true&snapshot_hash=${prev.snapshot_hash}`;
+    }
     const res = await fetch(url, { method: "POST" });
     if (res.ok) {
       const d = await res.json();
-      setStatusMsg(`Batch processed ${d.processed} approved job(s) (dry_run=${d.dry_run}).`);
+      setStatusMsg(`Batch processed ${d.processed} approved job(s) (excluded=${d.excluded}, dry_run=${d.dry_run}).`);
       loadData();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setStatusMsg(err.detail || "Batch submission blocked.");
     }
   };
 

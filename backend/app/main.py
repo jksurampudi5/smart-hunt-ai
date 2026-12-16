@@ -16,6 +16,7 @@ from .agents.application import (
     update_application_status,
 )
 from .agents.browser_prep import (
+    build_batch_snapshot,
     classify_application_readiness,
     run_browser_application_prep,
 )
@@ -262,18 +263,33 @@ def api_bulk_decision(body: BulkDecisionRequest):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.get("/api/applications/batch-preview")
+def api_batch_preview():
+    return build_batch_snapshot()
+
+
 @app.post("/api/applications/batch-submit")
-async def api_batch_submit(dry_run: bool = True, confirm_batch: bool = False):
+async def api_batch_submit(
+    dry_run: bool = True, confirm_batch: bool = False, snapshot_hash: str = ""
+):
     if not dry_run and not confirm_batch:
         raise HTTPException(
             status_code=400,
             detail="Batch live submission requires explicit confirm_batch=true",
         )
-    with get_db() as conn:
-        rows = conn.execute(
-            "SELECT job_id FROM applications WHERE status = 'Ready to Submit'"
-        ).fetchall()
+    snapshot = build_batch_snapshot()
+    if not dry_run and snapshot_hash != snapshot["snapshot_hash"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Batch snapshot mismatch: approved jobs or PDFs changed; refresh preview and re-authorize.",
+        )
     results = []
-    for r in rows:
-        results.append(await run_browser_application_prep(r["job_id"], dry_run=dry_run))
-    return {"processed": len(results), "dry_run": dry_run, "results": results}
+    for item in snapshot["ready_items"]:
+        results.append(await run_browser_application_prep(item["job_id"], dry_run=dry_run))
+    return {
+        "processed": len(results),
+        "excluded": snapshot["excluded_count"],
+        "snapshot_hash": snapshot["snapshot_hash"],
+        "dry_run": dry_run,
+        "results": results,
+    }
