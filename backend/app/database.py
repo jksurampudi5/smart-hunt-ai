@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     dedup_hash TEXT UNIQUE NOT NULL,
     match_score REAL,
     match_details TEXT,
+    verification_status TEXT,
+    last_verified_at TEXT,
     discovered_at TEXT DEFAULT (datetime('now'))
 );
 

@@ -42,6 +42,10 @@ def set_scheduler_paused(paused: bool, db_path: Path | None = None) -> None:
 async def run_hourly_cycle(db_path: Path | None = None) -> dict[str, Any]:
     init_db(db_path)
     if is_scheduler_paused(db_path):
+        if db_path is None:
+            from scripts.cloud_batch import generate_private_preview
+            generate_private_preview()
+
         return {"status": "paused", "jobs_discovered": 0, "resumes_generated": 0, "applications_processed": 0}
 
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -50,6 +54,10 @@ async def run_hourly_cycle(db_path: Path | None = None) -> dict[str, Any]:
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         lock_file.close()
+        if db_path is None:
+            from scripts.cloud_batch import generate_private_preview
+            generate_private_preview()
+
         return {"status": "skipped_overlap", "jobs_discovered": 0, "resumes_generated": 0, "applications_processed": 0}
 
     started_dt = datetime.datetime.now(datetime.timezone.utc)
@@ -118,6 +126,10 @@ async def run_hourly_cycle(db_path: Path | None = None) -> dict[str, Any]:
                 ),
             )
             conn.commit()
+
+        if db_path is None:
+            from scripts.cloud_batch import generate_private_preview
+            generate_private_preview()
 
         return {
             "status": run_status,

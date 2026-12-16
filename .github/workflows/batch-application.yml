@@ -1,0 +1,95 @@
+name: Smart Hunt AI - Batch Application
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Mode: preview (refresh private batch_preview.md) or submit"
+        required: true
+        default: "preview"
+        type: choice
+        options:
+          - preview
+          - submit
+      job_ids:
+        description: "Comma-separated approved Job IDs (e.g. 10,11)"
+        required: false
+        default: ""
+        type: string
+      snapshot_hash:
+        description: "Immutable snapshot_hash from private batch_snapshot.json"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Dry run (true = prepare only, false = submit)"
+        required: true
+        default: true
+        type: boolean
+      confirm_batch:
+        description: "Type AUTHORIZE_BATCH to allow live submission when dry_run=false"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: smart-hunt-batch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  batch-apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout public application repo
+        uses: actions/checkout@v4
+
+      - name: Checkout private data repo
+        if: ${{ vars.DATA_REPO != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DATA_REPO }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Playwright Chromium
+        if: ${{ inputs.mode == 'submit' }}
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run Cloud Batch ${{ inputs.mode }}
+        run: |
+          python -m scripts.cloud_batch \
+            --mode "${{ inputs.mode }}" \
+            --job-ids "${{ inputs.job_ids }}" \
+            --snapshot-hash "${{ inputs.snapshot_hash }}" \
+            --dry-run "${{ inputs.dry_run }}" \
+            --confirm-batch "${{ inputs.confirm_batch }}"
+
+      - name: Commit & push updated state to private data repo
+        if: ${{ vars.DATA_REPO != '' }}
+        run: |
+          cd data
+          git config user.name "Smart Hunt AI Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Batch ${{ inputs.mode }} $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push
+          else
+            echo "No data changes to push."
+          fi
