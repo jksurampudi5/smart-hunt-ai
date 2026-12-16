@@ -115,7 +115,9 @@ def classify_application_readiness(
         classification = "Expired Job"
     elif job["source"] not in {"greenhouse", "lever"}:
         classification = "Unsupported Application Portal"
-    elif not settings.canonical_resume_pdf.exists():
+    elif not res_row or not res_row["pdf_path"] or not Path(res_row["pdf_path"]).exists():
+        classification = "Manual Action Required"
+    elif Path(res_row["pdf_path"]).name != "jayakrishna_surampudi_data_engineer_3yoe.pdf":
         classification = "Manual Action Required"
     elif prof["missing_fields"]:
         classification = "Pending Candidate Information"
@@ -155,8 +157,8 @@ async def run_browser_application_prep(
         res_row = conn.execute(
             "SELECT * FROM resume_versions WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,)
         ).fetchone()
-    pdf_path = settings.canonical_resume_pdf
-    cl_pdf_path = Path(res_row["pdf_path"]).parent / "cover_letter.pdf" if res_row and res_row["pdf_path"] else None
+    pdf_path = Path(res_row["pdf_path"])
+    cl_pdf_path = pdf_path.parent / "cover_letter.pdf"
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
