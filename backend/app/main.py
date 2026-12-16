@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 import json
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from .agents.discovery import fetch_greenhouse_board, fetch_lever_board, save_jobs
 from .agents.matcher import match_all_jobs
+from .agents.resume_ai import generate_tailored_resume
 from .config import settings
 from .database import get_db, init_db
 
@@ -69,3 +70,11 @@ async def discover_jobs():
 def run_matching():
     updated = match_all_jobs()
     return {"matched": updated}
+
+
+@app.post("/api/jobs/{job_id}/tailor-resume")
+def tailor_resume(job_id: int):
+    try:
+        return generate_tailored_resume(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
