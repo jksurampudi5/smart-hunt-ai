@@ -1,0 +1,65 @@
+:root {
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+body { margin: 0; }
+.layout { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 240px;
+  background: #1e293b;
+  padding: 20px;
+  border-right: 1px solid #334155;
+}
+.sidebar h1 { font-size: 1.1rem; margin: 0 0 4px; color: #38bdf8; }
+.subtitle { font-size: 0.8rem; color: #94a3b8; margin: 0 0 20px; }
+.nav-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: #cbd5e1;
+  padding: 10px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+.nav-btn.active, .nav-btn:hover { background: #334155; color: #fff; }
+.content { flex: 1; padding: 24px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+button.primary {
+  background: #0284c7;
+  color: #fff;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.banner { background: #1e3a8a; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+.card { background: #1e293b; padding: 16px; border-radius: 8px; border: 1px solid #334155; }
+.card span { display: block; font-size: 0.8rem; color: #94a3b8; }
+.card strong { font-size: 1.6rem; color: #38bdf8; }
+.filters { display: flex; gap: 12px; margin-bottom: 16px; }
+.filters input {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #fff;
+}
+.job-list { display: flex; flex-direction: column; gap: 12px; }
+.job-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #1e293b;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+}
+.job-actions { display: flex; gap: 10px; align-items: center; }
+.badge { background: #065f46; color: #6ee7b7; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; }
+.skills { font-size: 0.85rem; color: #94a3b8; }
+a { color: #38bdf8; text-decoration: none; }
