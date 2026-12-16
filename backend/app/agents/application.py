@@ -84,6 +84,18 @@ def get_dashboard_metrics(db_path: Path | None = None) -> dict[str, Any]:
         high_matches = conn.execute(
             "SELECT COUNT(*) FROM jobs WHERE match_score >= 75"
         ).fetchone()[0]
+        eligible_jobs = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"eligibility_status\": \"Eligible\"%'"
+        ).fetchone()[0]
+        excluded_experience = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"eligibility_status\": \"Excluded: Experience mismatch\"%'"
+        ).fetchone()[0]
+        excluded_managerial = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"eligibility_status\": \"Excluded: Managerial seniority\"%'"
+        ).fetchone()[0]
+        experience_unknown = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"eligibility_status\": \"Experience unknown\"%'"
+        ).fetchone()[0]
         prepared = conn.execute(
             "SELECT COUNT(*) FROM applications WHERE status IN ('Resume Generated', 'Ready for Approval')"
         ).fetchone()[0]
@@ -102,6 +114,10 @@ def get_dashboard_metrics(db_path: Path | None = None) -> dict[str, Any]:
         "total_jobs": total_jobs,
         "jobs_today": jobs_today,
         "high_matches": high_matches,
+        "eligible_jobs": eligible_jobs,
+        "excluded_experience": excluded_experience,
+        "excluded_managerial": excluded_managerial,
+        "experience_unknown": experience_unknown,
         "applications_prepared": prepared,
         "applications_submitted": submitted,
         "interviews": interviews,

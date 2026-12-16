@@ -30,6 +30,10 @@ interface Metrics {
   total_jobs: number;
   jobs_today: number;
   high_matches: number;
+  eligible_jobs?: number;
+  excluded_experience?: number;
+  excluded_managerial?: number;
+  experience_unknown?: number;
   applications_prepared: number;
   applications_submitted: number;
   interviews: number;
@@ -182,7 +186,11 @@ export default function App() {
           <div className="grid">
             <div className="card"><span>Jobs Today</span><strong>{metrics.jobs_today}</strong></div>
             <div className="card"><span>Total Jobs</span><strong>{metrics.total_jobs}</strong></div>
-            <div className="card"><span>High Matches (&ge;75%)</span><strong>{metrics.high_matches}</strong></div>
+            <div className="card"><span>Strong Matches (&ge;75%)</span><strong>{metrics.high_matches}</strong></div>
+            <div className="card"><span>Eligible</span><strong>{metrics.eligible_jobs ?? 0}</strong></div>
+            <div className="card"><span>Experience Unknown</span><strong>{metrics.experience_unknown ?? 0}</strong></div>
+            <div className="card"><span>Excluded: Experience</span><strong>{metrics.excluded_experience ?? 0}</strong></div>
+            <div className="card"><span>Excluded: Managerial</span><strong>{metrics.excluded_managerial ?? 0}</strong></div>
             <div className="card"><span>Prepared</span><strong>{metrics.applications_prepared}</strong></div>
             <div className="card"><span>Submitted</span><strong>{metrics.applications_submitted}</strong></div>
             <div className="card"><span>Interviews</span><strong>{metrics.interviews}</strong></div>

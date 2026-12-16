@@ -7,20 +7,73 @@ from ..config import settings
 from ..database import get_db
 
 
+MANAGERIAL_EXCLUDES = [
+    "senior manager",
+    "engineering manager",
+    "technical manager",
+    "director",
+    "vp",
+    "vice president",
+    "head of",
+    "principal architect",
+    "enterprise architect",
+]
+
+
 def load_resume_profile(resume_path: Path | None = None) -> dict[str, Any]:
     path = resume_path or settings.resume_master_path
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def _parse_min_years(exp_text: str) -> int | None:
-    if not exp_text:
-        return None
-    m = re.search(r"(\d+)", exp_text)
-    return int(m.group(1)) if m else None
+def _parse_experience_range(exp_text: str, description: str = "") -> tuple[int | None, int | None]:
+    combined = f"{exp_text} {description}"
+    m_range = re.search(r"(\d+)\s*[-–to]+\s*(\d+)\s*\+?\s*years?", combined, re.IGNORECASE)
+    if m_range:
+        return int(m_range.group(1)), int(m_range.group(2))
+    m_single = re.search(r"(\d+)\s*\+?\s*years?", combined, re.IGNORECASE)
+    if m_single:
+        yrs = int(m_single.group(1))
+        return yrs, None
+    return None, None
 
 
 def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+    title_lower = (job.get("title") or "").lower()
+    min_yrs, max_yrs = _parse_experience_range(
+        job.get("experience_required") or "", job.get("description") or ""
+    )
+
+    # Hard eligibility filter 1: Managerial / Executive / Architect seniority
+    for kw in MANAGERIAL_EXCLUDES:
+        if kw in title_lower:
+            return {
+                "overall_match": 0.0,
+                "eligibility_status": "Excluded: Managerial seniority",
+                "exclusion_reason": f"Title '{job.get('title')}' matches excluded seniority '{kw}'",
+                "skills_matched": [],
+                "skills_missing": [],
+                "experience_status": "Excluded",
+                "experience_mismatch": None,
+                "eligibility_concerns": [f"Excluded managerial/architect seniority: {kw}"],
+                "reasons": [f"Excluded: Managerial seniority ({kw})"],
+            }
+
+    # Hard eligibility filter 2: Minimum experience > 5 years
+    if min_yrs is not None and min_yrs > 5:
+        reason = f"Requires {min_yrs}+ years (acceptable range: 2-5 years)"
+        return {
+            "overall_match": 0.0,
+            "eligibility_status": "Excluded: Experience mismatch",
+            "exclusion_reason": reason,
+            "skills_matched": [],
+            "skills_missing": [],
+            "experience_status": "Above target",
+            "experience_mismatch": reason,
+            "eligibility_concerns": [reason],
+            "reasons": [f"Excluded: {reason}"],
+        }
+
     resume_skills = {s.lower() for s in profile.get("skills", [])}
     req_skills = [s.lower() for s in (job.get("required_skills") or [])]
 
@@ -34,7 +87,6 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
         skill_score = 30.0
 
     # 2. Role seniority & title fit (up to 15 pts)
-    title_lower = (job.get("title") or "").lower()
     if "senior data engineer" in title_lower or "data engineer" in title_lower:
         role_score = 15.0
     elif any(k in title_lower for k in ["big data", "etl", "analytics engineer", "lakehouse"]):
@@ -52,44 +104,38 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
     else:
         loc_score = 5.0
 
-    # 4. Experience fit (candidate has 3+ years; up to 10 pts)
-    min_yrs = _parse_min_years(job.get("experience_required") or "")
+    # 4. Experience fit (2-5 years acceptable; up to 10 pts)
     exp_mismatch = None
     eligibility_concerns = []
     if min_yrs is None:
         exp_score = 8.0
-        exp_status = "Not specified"
+        exp_status = "UNKNOWN"
+        eligibility_status = "Experience unknown"
     elif min_yrs < 2:
         exp_score = 8.0
         exp_status = "Below target"
-    elif min_yrs <= 4:
+        eligibility_status = "Eligible"
+    else:
         exp_score = 10.0
         exp_status = "Suitable"
-    elif min_yrs <= 6:
-        exp_score = 6.0
-        exp_status = "Above target"
-        exp_mismatch = f"Requires {min_yrs}+ years (candidate target: 3-4 years)"
-    else:
-        exp_score = 2.0
-        exp_status = "Above target"
-        exp_mismatch = f"Requires {min_yrs}+ years (exceeds 3-4 years target)"
-        eligibility_concerns.append(exp_mismatch)
+        eligibility_status = "Eligible"
 
     if loc_score < 10.0:
         eligibility_concerns.append(f"Location '{job.get('location')}' is outside Hyderabad/Bangalore/Remote")
 
     overall = round(min(100.0, skill_score + role_score + loc_score + exp_score), 1)
     reasons = [
+        f"Eligibility: {eligibility_status}",
         f"Matched {len(matched)}/{len(req_skills)} required skills",
         f"Role fit: {job.get('title')}",
         f"Experience: {exp_status}",
         f"Location/Arrangement: {job.get('location') or 'Unspecified'} ({job.get('work_arrangement')})",
     ]
-    if exp_mismatch:
-        reasons.append(exp_mismatch)
 
     return {
         "overall_match": overall,
+        "eligibility_status": eligibility_status,
+        "exclusion_reason": None,
         "skills_matched": matched,
         "skills_missing": missing,
         "experience_status": exp_status,
