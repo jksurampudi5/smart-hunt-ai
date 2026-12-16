@@ -13,7 +13,10 @@ from .agents.application import (
     prepare_application,
     update_application_status,
 )
-from .agents.browser_prep import classify_application_readiness
+from .agents.browser_prep import (
+    classify_application_readiness,
+    run_browser_application_prep,
+)
 from .agents.discovery import (
     DEFAULT_SOURCES,
     fetch_greenhouse_board,
@@ -200,6 +203,14 @@ def api_list_applications():
 def api_browser_prepare(job_id: int):
     try:
         return classify_application_readiness(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/applications/{job_id}/automate")
+async def api_browser_automate(job_id: int, dry_run: bool = True):
+    try:
+        return await run_browser_application_prep(job_id, dry_run=dry_run)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
