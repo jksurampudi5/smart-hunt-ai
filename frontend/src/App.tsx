@@ -4,6 +4,7 @@ const API = "http://127.0.0.1:8000";
 
 const SECTIONS = [
   "Overview",
+  "Bulk Resume Approval",
   "New Jobs",
   "Best Matches",
   "Resume Versions",
@@ -78,6 +79,8 @@ export default function App() {
   const [resumes, setResumes] = useState<ResumeVersion[]>([]);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [reports, setReports] = useState<DailyReport[]>([]);
+  const [bulkItems, setBulkItems] = useState<any[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [profile, setProfile] = useState<Record<string, string>>({});
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [locationFilter, setLocationFilter] = useState("");
@@ -86,13 +89,14 @@ export default function App() {
 
   const loadData = async () => {
     try {
-      const [jRes, mRes, rRes, aRes, pRes, repRes] = await Promise.all([
+      const [jRes, mRes, rRes, aRes, pRes, repRes, bRes] = await Promise.all([
         fetch(`${API}/api/jobs?limit=100`),
         fetch(`${API}/api/metrics`),
         fetch(`${API}/api/resumes`),
         fetch(`${API}/api/applications`),
         fetch(`${API}/api/profile`),
         fetch(`${API}/api/reports`),
+        fetch(`${API}/api/resumes/bulk-review`),
       ]);
       if (jRes.ok) setJobs((await jRes.json()).jobs || []);
       if (mRes.ok) setMetrics(await mRes.json());
@@ -104,6 +108,7 @@ export default function App() {
         setMissingFields(pData.missing_fields || []);
       }
       if (repRes.ok) setReports((await repRes.json()).reports || []);
+      if (bRes.ok) setBulkItems((await bRes.json()).items || []);
     } catch {
       setStatusMsg("Backend offline. Run ./scripts/smarthunt.sh start");
     }
@@ -143,6 +148,33 @@ export default function App() {
       setProfile(pData.profile || {});
       setMissingFields(pData.missing_fields || []);
       setStatusMsg("Candidate profile saved.");
+    }
+  };
+
+  const bulkDecide = async (jobIds: number[], action: "approve" | "reject" | "request_changes") => {
+    if (!jobIds.length) return;
+    const res = await fetch(`${API}/api/applications/bulk-decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_ids: jobIds, action }),
+    });
+    if (res.ok) {
+      setStatusMsg(`Updated ${jobIds.length} job(s) -> ${action}`);
+      setSelectedIds([]);
+      loadData();
+    }
+  };
+
+  const runBatch = async (dryRun: boolean) => {
+    setStatusMsg(dryRun ? "Running batch dry-run..." : "Submitting approved batch...");
+    const url = dryRun
+      ? `${API}/api/applications/batch-submit?dry_run=true`
+      : `${API}/api/applications/batch-submit?dry_run=false&confirm_batch=true`;
+    const res = await fetch(url, { method: "POST" });
+    if (res.ok) {
+      const d = await res.json();
+      setStatusMsg(`Batch processed ${d.processed} approved job(s) (dry_run=${d.dry_run}).`);
+      loadData();
     }
   };
 
@@ -196,6 +228,53 @@ export default function App() {
             <div className="card"><span>Interviews</span><strong>{metrics.interviews}</strong></div>
             <div className="card"><span>Rejections</span><strong>{metrics.rejections}</strong></div>
             <div className="card"><span>Response Rate</span><strong>{metrics.response_rate}%</strong></div>
+          </div>
+        )}
+
+        {section === "Bulk Resume Approval" && (
+          <div>
+            <div className="filters">
+              <button onClick={() => setSelectedIds(bulkItems.filter((b) => (b.match_score ?? 0) >= 50).map((b) => b.job_id))}>
+                Select All Eligible
+              </button>
+              <button className="primary" onClick={() => bulkDecide(selectedIds, "approve")}>
+                Approve Selected ({selectedIds.length})
+              </button>
+              <button onClick={() => bulkDecide(selectedIds, "reject")}>Reject Selected</button>
+              <button onClick={() => runBatch(true)}>Run Batch (Dry Run)</button>
+              <button className="primary" onClick={() => runBatch(false)}>Authorize &amp; Submit Batch</button>
+            </div>
+            <div className="job-list">
+              {bulkItems.map((b) => (
+                <div key={b.job_id} className="job-card">
+                  <div>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(b.job_id)}
+                        onChange={(e) =>
+                          setSelectedIds(
+                            e.target.checked
+                              ? [...selectedIds, b.job_id]
+                              : selectedIds.filter((id) => id !== b.job_id)
+                          )
+                        }
+                      />{" "}
+                      <strong>{b.company} — {b.title}</strong>
+                    </label>
+                    <p>{b.location} | Match: {b.match_score ?? 0}% | Status: {b.app_status} | Pages: {b.page_count} | Verified: {b.verification_status || "Pending"}</p>
+                    <p className="skills">Missing Skills: {(b.missing_skills || []).join(", ") || "None"}</p>
+                  </div>
+                  <div className="job-actions">
+                    <a href={`${API}/api/resumes/${b.resume_id}/download?format=pdf`} target="_blank" rel="noreferrer">PDF</a>
+                    <a href={`${API}/api/resumes/${b.resume_id}/cover-letter?format=pdf`} target="_blank" rel="noreferrer">Cover</a>
+                    <button onClick={() => bulkDecide([b.job_id], "approve")}>Approve</button>
+                    <button onClick={() => bulkDecide([b.job_id], "reject")}>Reject</button>
+                    <button onClick={() => bulkDecide([b.job_id], "request_changes")}>Changes</button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

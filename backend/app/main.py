@@ -8,8 +8,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .agents.application import (
+    bulk_decide_applications,
     get_dashboard_metrics,
     list_applications,
+    list_bulk_review_items,
     prepare_application,
     update_application_status,
 )
@@ -239,3 +241,39 @@ def api_list_reports():
             "SELECT * FROM daily_reports ORDER BY report_date DESC LIMIT 30"
         ).fetchall()
     return {"reports": [dict(r) for r in rows]}
+
+
+class BulkDecisionRequest(BaseModel):
+    job_ids: list[int]
+    action: str
+    notes: str = ""
+
+
+@app.get("/api/resumes/bulk-review")
+def api_bulk_review():
+    return {"items": list_bulk_review_items()}
+
+
+@app.post("/api/applications/bulk-decision")
+def api_bulk_decision(body: BulkDecisionRequest):
+    try:
+        return bulk_decide_applications(body.job_ids, body.action, body.notes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/applications/batch-submit")
+async def api_batch_submit(dry_run: bool = True, confirm_batch: bool = False):
+    if not dry_run and not confirm_batch:
+        raise HTTPException(
+            status_code=400,
+            detail="Batch live submission requires explicit confirm_batch=true",
+        )
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT job_id FROM applications WHERE status = 'Ready to Submit'"
+        ).fetchall()
+    results = []
+    for r in rows:
+        results.append(await run_browser_application_prep(r["job_id"], dry_run=dry_run))
+    return {"processed": len(results), "dry_run": dry_run, "results": results}

@@ -44,3 +44,35 @@ def test_application_workflow_and_interview_prep(tmp_path):
     prep = generate_interview_prep(1, db_path=db_file)
     assert "snowflake" in prep["sections"]
     assert "aws" in prep["sections"]
+
+
+def test_bulk_decision_and_batch_submit_gate(tmp_path):
+    from fastapi.testclient import TestClient
+    from backend.app.agents.application import bulk_decide_applications
+    from backend.app.main import app
+
+    db_file = tmp_path / "test_bulk.db"
+    init_db(db_file)
+    jobs = parse_greenhouse_jobs(
+        "Databricks",
+        {
+            "jobs": [
+                {
+                    "id": 888,
+                    "title": "Data Engineer",
+                    "location": {"name": "Bangalore, India"},
+                    "content": "<p>Python, PySpark, Databricks.</p>",
+                    "absolute_url": "https://boards.greenhouse.io/databricks/jobs/888",
+                }
+            ]
+        },
+    )
+    save_jobs(jobs, db_file)
+    res = bulk_decide_applications([1], "approve", "Approved in bulk", db_path=db_file)
+    assert res["status"] == "Ready to Submit"
+    assert res["updated"] == 1
+
+    client = TestClient(app)
+    resp = client.post("/api/applications/batch-submit?dry_run=false")
+    assert resp.status_code == 400
+    assert "confirm_batch=true" in resp.json()["detail"]
