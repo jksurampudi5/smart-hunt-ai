@@ -1,9 +1,10 @@
+import datetime
 import json
 import re
 from pathlib import Path
 from typing import Any
 
-import fitz  # PyMuPDF
+import pymupdf as fitz
 from docx import Document
 
 from ..config import settings
@@ -28,6 +29,7 @@ def generate_tailored_resume(
     db_path: Path | None = None,
     resume_path: Path | None = None,
     output_dir: Path | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     profile = load_resume_profile(resume_path)
     with get_db(db_path) as conn:
@@ -37,16 +39,38 @@ def generate_tailored_resume(
         job = dict(row)
         job["required_skills"] = json.loads(job["required_skills"] or "[]")
 
+        if not force:
+            existing = conn.execute(
+                "SELECT * FROM resume_versions WHERE job_id = ? ORDER BY id DESC LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            if existing and existing["pdf_path"] and Path(existing["pdf_path"]).exists():
+                ex_dir = Path(existing["pdf_path"]).parent
+                return {
+                    "resume_version_id": existing["id"],
+                    "docx_path": existing["docx_path"],
+                    "pdf_path": existing["pdf_path"],
+                    "cover_letter_pdf_path": str(ex_dir / "cover_letter.pdf"),
+                    "cover_letter_path": str(ex_dir / "cover_letter.txt"),
+                    "matched_skills": [],
+                    "missing_skills": json.loads(existing["missing_skills"] or "[]"),
+                    "cached": True,
+                }
+
     match = score_job(job, profile)
     matched_skills = match["skills_matched"]
     missing_skills = match["skills_missing"]
 
-    out_root = (output_dir or settings.resumes_output_dir) / f"{_safe_slug(job['company'])}_{job_id}"
+    company_dir = _safe_slug(job["company"]).title() or "Company"
+    job_dir = f"{_safe_slug(job['title'])}_{job_id}"
+    out_root = (output_dir or settings.generated_resumes_dir) / company_dir / job_dir
     out_root.mkdir(parents=True, exist_ok=True)
 
-    docx_path = out_root / f"Resume_{_safe_slug(profile['name'])}_{_safe_slug(job['company'])}.docx"
-    pdf_path = out_root / f"Resume_{_safe_slug(profile['name'])}_{_safe_slug(job['company'])}.pdf"
-    cover_path = out_root / f"CoverLetter_{_safe_slug(job['company'])}.txt"
+    docx_path = out_root / "resume.docx"
+    pdf_path = out_root / "resume.pdf"
+    cover_pdf_path = out_root / "cover_letter.pdf"
+    cover_path = out_root / "cover_letter.txt"
+    metadata_path = out_root / "metadata.json"
 
     tailored_summary = (
         f"Data Engineer with 3+ years of hands-on experience in "
@@ -117,6 +141,24 @@ def generate_tailored_resume(
     )
     cover_path.write_text(cover_text, encoding="utf-8")
 
+    # 3b. Generate Cover Letter PDF
+    cpdf = fitz.open()
+    cpage = cpdf.new_page()
+    cpage.insert_text((50, 60), cover_text, fontsize=10)
+    cpdf.save(cover_pdf_path)
+    cpdf.close()
+
+    # 3c. Write metadata.json
+    metadata = {
+        "job_id": job_id,
+        "company": job["company"],
+        "title": job["title"],
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "matched_skills": matched_skills,
+        "missing_skills": missing_skills,
+    }
+    metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
     # 4. Save version in SQLite
     with get_db(db_path) as conn:
         cur = conn.execute(
@@ -140,7 +182,9 @@ def generate_tailored_resume(
         "resume_version_id": version_id,
         "docx_path": str(docx_path),
         "pdf_path": str(pdf_path),
+        "cover_letter_pdf_path": str(cover_pdf_path),
         "cover_letter_path": str(cover_path),
         "matched_skills": matched_skills,
         "missing_skills": missing_skills,
+        "cached": False,
     }

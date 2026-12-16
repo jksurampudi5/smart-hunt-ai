@@ -6,11 +6,18 @@ from .resume_ai import generate_tailored_resume
 
 ALLOWED_STATUSES = {
     "Discovered",
+    "Matched",
     "Analyzed",
     "Shortlisted",
     "Resume Generated",
+    "Application Prepared",
     "Ready for Approval",
+    "Pending Candidate Information",
+    "Ready to Submit",
+    "Submitted",
     "Applied",
+    "Submission Failed",
+    "Manual Action Required",
     "Assessment",
     "Interview",
     "Rejected",
@@ -101,3 +108,18 @@ def get_dashboard_metrics(db_path: Path | None = None) -> dict[str, Any]:
         "rejections": rejections,
         "response_rate": response_rate,
     }
+
+
+def list_applications(db_path: Path | None = None) -> list[dict[str, Any]]:
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT a.*, j.company, j.title, j.location, j.apply_url, j.match_score,
+                   r.pdf_path, r.docx_path
+            FROM applications a
+            JOIN jobs j ON a.job_id = j.id
+            LEFT JOIN resume_versions r ON a.resume_version_id = r.id
+            ORDER BY a.updated_at DESC
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]

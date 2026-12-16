@@ -29,6 +29,13 @@ def test_generate_tailored_resume(tmp_path):
     )
     assert Path(res["docx_path"]).exists()
     assert Path(res["pdf_path"]).exists()
+    assert Path(res["cover_letter_pdf_path"]).exists()
     assert Path(res["cover_letter_path"]).exists()
     assert isinstance(res["missing_skills"], list)
     assert "pyspark" in res["matched_skills"]
+
+    # Idempotency check
+    res2 = generate_tailored_resume(
+        job_id=1, db_path=db_file, output_dir=tmp_path / "out"
+    )
+    assert res2["cached"] is True

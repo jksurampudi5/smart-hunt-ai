@@ -8,10 +8,9 @@ const SECTIONS = [
   "Best Matches",
   "Resume Versions",
   "Application Tracker",
+  "Candidate Profile",
   "Interview Preparation",
-  "Skills Gap Analysis",
   "Daily Reports",
-  "Settings",
 ] as const;
 
 type Section = (typeof SECTIONS)[number];
@@ -38,27 +37,69 @@ interface Metrics {
   response_rate: number;
 }
 
+interface ResumeVersion {
+  id: number;
+  job_id: number;
+  company: string;
+  title: string;
+  location: string;
+  tailored_summary: string;
+  created_at: string;
+}
+
+interface ApplicationItem {
+  id: number;
+  job_id: number;
+  company: string;
+  title: string;
+  location: string;
+  apply_url: string;
+  match_score: number | null;
+  status: string;
+  updated_at: string;
+}
+
+interface DailyReport {
+  id: number;
+  report_date: string;
+  jobs_discovered: number;
+  high_matches: number;
+  report_markdown: string;
+}
+
 export default function App() {
   const [section, setSection] = useState<Section>("Overview");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [resumes, setResumes] = useState<ResumeVersion[]>([]);
+  const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [reports, setReports] = useState<DailyReport[]>([]);
+  const [profile, setProfile] = useState<Record<string, string>>({});
+  const [missingFields, setMissingFields] = useState<string[]>([]);
   const [locationFilter, setLocationFilter] = useState("");
   const [minScore, setMinScore] = useState(0);
   const [statusMsg, setStatusMsg] = useState("");
 
   const loadData = async () => {
     try {
-      const [jRes, mRes] = await Promise.all([
+      const [jRes, mRes, rRes, aRes, pRes, repRes] = await Promise.all([
         fetch(`${API}/api/jobs?limit=100`),
         fetch(`${API}/api/metrics`),
+        fetch(`${API}/api/resumes`),
+        fetch(`${API}/api/applications`),
+        fetch(`${API}/api/profile`),
+        fetch(`${API}/api/reports`),
       ]);
-      if (jRes.ok) {
-        const jData = await jRes.json();
-        setJobs(jData.jobs || []);
+      if (jRes.ok) setJobs((await jRes.json()).jobs || []);
+      if (mRes.ok) setMetrics(await mRes.json());
+      if (rRes.ok) setResumes((await rRes.json()).resumes || []);
+      if (aRes.ok) setApplications((await aRes.json()).applications || []);
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        setProfile(pData.profile || {});
+        setMissingFields(pData.missing_fields || []);
       }
-      if (mRes.ok) {
-        setMetrics(await mRes.json());
-      }
+      if (repRes.ok) setReports((await repRes.json()).reports || []);
     } catch {
       setStatusMsg("Backend offline. Run ./scripts/smarthunt.sh start");
     }
@@ -79,11 +120,25 @@ export default function App() {
   };
 
   const prepareApp = async (jobId: number) => {
-    setStatusMsg(`Preparing tailored resume for job #${jobId}...`);
+    setStatusMsg(`Preparing tailored resume & cover letter for job #${jobId}...`);
     const res = await fetch(`${API}/api/applications/${jobId}/prepare`, { method: "POST" });
     if (res.ok) {
-      setStatusMsg(`Application #${jobId} is Ready for Approval.`);
+      setStatusMsg(`Application #${jobId} prepared (Ready for Approval).`);
       loadData();
+    }
+  };
+
+  const saveProfile = async () => {
+    const res = await fetch(`${API}/api/profile`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(profile),
+    });
+    if (res.ok) {
+      const pData = await res.json();
+      setProfile(pData.profile || {});
+      setMissingFields(pData.missing_fields || []);
+      setStatusMsg("Candidate profile saved.");
     }
   };
 
@@ -172,9 +227,75 @@ export default function App() {
           </div>
         )}
 
-        {section !== "Overview" && section !== "New Jobs" && section !== "Best Matches" && (
+        {section === "Resume Versions" && (
+          <div className="job-list">
+            {resumes.map((r) => (
+              <div key={r.id} className="job-card">
+                <div>
+                  <h3>{r.company} — {r.title}</h3>
+                  <p className="skills">{r.tailored_summary}</p>
+                  <p className="skills">Generated: {r.created_at}</p>
+                </div>
+                <div className="job-actions">
+                  <a href={`${API}/api/resumes/${r.id}/download?format=pdf`} target="_blank" rel="noreferrer">Resume PDF</a>
+                  <a href={`${API}/api/resumes/${r.id}/download?format=docx`} target="_blank" rel="noreferrer">Resume DOCX</a>
+                  <a href={`${API}/api/resumes/${r.id}/cover-letter?format=pdf`} target="_blank" rel="noreferrer">Cover Letter PDF</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === "Application Tracker" && (
+          <div className="job-list">
+            {applications.map((a) => (
+              <div key={a.id} className="job-card">
+                <div>
+                  <h3>{a.company} — {a.title}</h3>
+                  <p>{a.location} &bull; Match: {a.match_score ?? 0}% &bull; Updated: {a.updated_at}</p>
+                </div>
+                <div className="job-actions">
+                  <span className="badge">{a.status}</span>
+                  <a href={a.apply_url} target="_blank" rel="noreferrer">Job URL</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === "Candidate Profile" && (
           <div className="card">
-            <p>Connected to SQLite backend. Use the API or CLI (<code>./scripts/smarthunt.sh</code>) to populate and manage {section.toLowerCase()}.</p>
+            <p>Missing required fields: {missingFields.length ? missingFields.join(", ") : "None"}</p>
+            <div className="grid">
+              {Object.entries(profile).map(([k, v]) => (
+                <div key={k}>
+                  <label style={{ display: "block", fontSize: "0.8rem", color: "#94a3b8" }}>{k}</label>
+                  <input
+                    style={{ width: "100%", padding: "6px", background: "#0f172a", color: "#fff", border: "1px solid #334155" }}
+                    value={v}
+                    onChange={(e) => setProfile({ ...profile, [k]: e.target.value })}
+                  />
+                </div>
+              ))}
+            </div>
+            <button className="primary" style={{ marginTop: "16px" }} onClick={saveProfile}>Save Profile</button>
+          </div>
+        )}
+
+        {section === "Daily Reports" && (
+          <div className="job-list">
+            {reports.map((rep) => (
+              <div key={rep.id} className="card">
+                <h3>{rep.report_date} (Discovered: {rep.jobs_discovered}, High Matches: {rep.high_matches})</h3>
+                <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.85rem" }}>{rep.report_markdown}</pre>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === "Interview Preparation" && (
+          <div className="card">
+            <p>Select a job and call <code>POST /api/jobs/&lt;id&gt;/interview-prep</code> to generate JD-prioritized SQL, PySpark, AWS, Databricks, and Snowflake questions.</p>
           </div>
         )}
       </main>

@@ -1,15 +1,19 @@
 from contextlib import asynccontextmanager
 import json
-from fastapi import FastAPI, HTTPException
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from pydantic import BaseModel
 
 from .agents.application import (
     get_dashboard_metrics,
+    list_applications,
     prepare_application,
     update_application_status,
 )
+from .agents.browser_prep import classify_application_readiness
 from .agents.discovery import (
     DEFAULT_SOURCES,
     fetch_greenhouse_board,
@@ -18,6 +22,7 @@ from .agents.discovery import (
 )
 from .agents.interview import generate_interview_prep
 from .agents.matcher import match_all_jobs
+from .agents.profile import get_candidate_profile, update_candidate_profile
 from .agents.resume_ai import generate_tailored_resume
 from .config import settings
 from .database import get_db, init_db
@@ -125,3 +130,94 @@ def api_interview_prep(job_id: int):
         return generate_interview_prep(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+def _safe_data_file(file_path: str) -> Path:
+    resolved = Path(file_path).resolve()
+    data_root = (settings.db_path.parent).resolve()
+    if not str(resolved).startswith(str(data_root)) or not resolved.exists():
+        raise HTTPException(status_code=404, detail="Document not found")
+    return resolved
+
+
+@app.get("/api/resumes")
+def api_list_resumes():
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT r.*, j.company, j.title, j.location
+            FROM resume_versions r
+            JOIN jobs j ON r.job_id = j.id
+            ORDER BY r.created_at DESC
+            """
+        ).fetchall()
+    return {"resumes": [dict(r) for r in rows]}
+
+
+@app.get("/api/resumes/{resume_id}")
+def api_get_resume(resume_id: int):
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM resume_versions WHERE id = ?", (resume_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Resume version not found")
+    return dict(row)
+
+
+@app.get("/api/resumes/{resume_id}/download")
+def api_download_resume(resume_id: int, format: str = Query("pdf", pattern="^(pdf|docx)$")):
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT pdf_path, docx_path FROM resume_versions WHERE id = ?", (resume_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Resume version not found")
+    target = row["pdf_path"] if format == "pdf" else row["docx_path"]
+    safe_path = _safe_data_file(target or "")
+    return FileResponse(safe_path, filename=safe_path.name)
+
+
+@app.get("/api/resumes/{resume_id}/cover-letter")
+def api_download_cover_letter(resume_id: int, format: str = Query("pdf", pattern="^(pdf|txt)$")):
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT pdf_path FROM resume_versions WHERE id = ?", (resume_id,)
+        ).fetchone()
+    if not row or not row["pdf_path"]:
+        raise HTTPException(status_code=404, detail="Cover letter not found")
+    cl_path = Path(row["pdf_path"]).parent / f"cover_letter.{format}"
+    safe_path = _safe_data_file(str(cl_path))
+    return FileResponse(safe_path, filename=safe_path.name)
+
+
+@app.get("/api/applications")
+def api_list_applications():
+    return {"applications": list_applications()}
+
+
+@app.post("/api/applications/{job_id}/browser-prepare")
+def api_browser_prepare(job_id: int):
+    try:
+        return classify_application_readiness(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/profile")
+def api_get_profile():
+    return get_candidate_profile()
+
+
+@app.put("/api/profile")
+def api_update_profile(updates: dict):
+    return update_candidate_profile(updates)
+
+
+@app.get("/api/reports")
+def api_list_reports():
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM daily_reports ORDER BY report_date DESC LIMIT 30"
+        ).fetchall()
+    return {"reports": [dict(r) for r in rows]}
