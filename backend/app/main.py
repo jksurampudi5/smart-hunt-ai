@@ -1,8 +1,17 @@
 from contextlib import asynccontextmanager
+import json
 from fastapi import FastAPI
 
+from .agents.discovery import fetch_greenhouse_board, fetch_lever_board, save_jobs
 from .config import settings
-from .database import init_db
+from .database import get_db, init_db
+
+
+DEFAULT_SOURCES = [
+    {"type": "greenhouse", "token": "databricks", "company": "Databricks"},
+    {"type": "greenhouse", "token": "airbnb", "company": "Airbnb"},
+    {"type": "lever", "token": "atlassian", "company": "Atlassian"},
+]
 
 
 @asynccontextmanager
@@ -21,3 +30,34 @@ def health_check():
         "app": settings.app_name,
         "db_path": str(settings.db_path),
     }
+
+
+@app.get("/api/jobs")
+def list_jobs(limit: int = 50):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM jobs ORDER BY discovered_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        item["required_skills"] = json.loads(item["required_skills"] or "[]")
+        item["preferred_skills"] = json.loads(item["preferred_skills"] or "[]")
+        result.append(item)
+    return {"jobs": result, "count": len(result)}
+
+
+@app.post("/api/jobs/discover")
+async def discover_jobs():
+    all_jobs = []
+    errors = []
+    for src in DEFAULT_SOURCES:
+        try:
+            if src["type"] == "greenhouse":
+                all_jobs.extend(await fetch_greenhouse_board(src["token"], src["company"]))
+            elif src["type"] == "lever":
+                all_jobs.extend(await fetch_lever_board(src["token"], src["company"]))
+        except Exception as exc:
+            errors.append({"source": src["company"], "error": str(exc)})
+    stats = save_jobs(all_jobs)
+    return {"discovered": len(all_jobs), **stats, "errors": errors}
