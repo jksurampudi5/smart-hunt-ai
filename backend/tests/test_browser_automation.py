@@ -47,3 +47,25 @@ def test_mock_application_form_fill_and_upload(tmp_path):
     assert "resume_upload" in res["fields_completed"]
     assert "cover_letter_upload" in res["fields_completed"]
     assert "REF-12345" in (res["confirmation"] or "")
+
+
+@pytest.mark.skipif(not PLAYWRIGHT_AVAILABLE, reason="Playwright not installed")
+def test_captcha_detection_blocks_submission(tmp_path):
+    from playwright.async_api import async_playwright
+
+    resume_pdf = tmp_path / "resume.pdf"
+    resume_pdf.write_bytes(b"%PDF-1.4 mock")
+    html = '<html><body><div class="g-recaptcha"></div><form><input name="email"/></form></body></html>'
+
+    async def _run():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            page = await browser.new_page()
+            await page.set_content(html)
+            res = await fill_form_on_page(page, {"email": "a@b.com"}, resume_pdf, submit=True)
+            await browser.close()
+            return res
+
+    res = asyncio.run(_run())
+    assert res["status"] == "Manual Action Required"
+    assert "CAPTCHA" in res["reason"]

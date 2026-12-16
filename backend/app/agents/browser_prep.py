@@ -128,6 +128,7 @@ def classify_application_readiness(
         "apply_url": job["apply_url"],
         "classification": classification,
         "missing_fields": prof["missing_fields"],
+        "optional_missing_fields": prof.get("optional_missing_fields", []),
         "playwright_available": PLAYWRIGHT_AVAILABLE,
     }
 

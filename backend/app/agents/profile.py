@@ -4,11 +4,14 @@ from typing import Any
 
 from ..config import settings
 
-REQUIRED_FORM_FIELDS = [
+MANDATORY_FIELDS = [
     "full_name",
     "email",
     "phone",
     "current_location",
+]
+
+OPTIONAL_FIELDS = [
     "linkedin_url",
     "portfolio_url",
     "notice_period",
@@ -17,6 +20,8 @@ REQUIRED_FORM_FIELDS = [
     "work_authorization",
     "employment_status",
 ]
+
+REQUIRED_FORM_FIELDS = MANDATORY_FIELDS + OPTIONAL_FIELDS
 
 
 def get_candidate_profile(
@@ -44,8 +49,13 @@ def get_candidate_profile(
         "work_authorization": extra.get("work_authorization", ""),
         "employment_status": extra.get("employment_status", ""),
     }
-    missing = [k for k in REQUIRED_FORM_FIELDS if not str(merged.get(k, "")).strip()]
-    return {"profile": merged, "missing_fields": missing}
+    mandatory_missing = [k for k in MANDATORY_FIELDS if not str(merged.get(k, "")).strip()]
+    optional_missing = [k for k in OPTIONAL_FIELDS if not str(merged.get(k, "")).strip()]
+    return {
+        "profile": merged,
+        "missing_fields": mandatory_missing,
+        "optional_missing_fields": optional_missing,
+    }
 
 
 def update_candidate_profile(
