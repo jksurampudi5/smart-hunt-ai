@@ -2,7 +2,15 @@ from contextlib import asynccontextmanager
 import json
 from fastapi import FastAPI, HTTPException
 
+from pydantic import BaseModel
+
+from .agents.application import (
+    get_dashboard_metrics,
+    prepare_application,
+    update_application_status,
+)
 from .agents.discovery import fetch_greenhouse_board, fetch_lever_board, save_jobs
+from .agents.interview import generate_interview_prep
 from .agents.matcher import match_all_jobs
 from .agents.resume_ai import generate_tailored_resume
 from .config import settings
@@ -76,5 +84,39 @@ def run_matching():
 def tailor_resume(job_id: int):
     try:
         return generate_tailored_resume(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+class StatusUpdate(BaseModel):
+    status: str
+    notes: str = ""
+
+
+@app.post("/api/applications/{job_id}/prepare")
+def api_prepare_application(job_id: int):
+    try:
+        return prepare_application(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.patch("/api/applications/{job_id}/status")
+def api_update_status(job_id: int, body: StatusUpdate):
+    try:
+        return update_application_status(job_id, body.status, body.notes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/metrics")
+def api_metrics():
+    return get_dashboard_metrics()
+
+
+@app.post("/api/jobs/{job_id}/interview-prep")
+def api_interview_prep(job_id: int):
+    try:
+        return generate_interview_prep(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
