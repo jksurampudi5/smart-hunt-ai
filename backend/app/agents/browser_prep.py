@@ -111,19 +111,19 @@ async def fill_form_on_page(
         if not value:
             continue
         loc = page.locator(selector).first
-        if await loc.count() > 0:
-            await loc.fill(value)
+        if await loc.count() > 0 and await loc.is_visible():
+            await loc.fill(value, timeout=3000)
             completed.append(selector)
 
     resume_input = page.locator("input[type='file'][name*='resume' i], input[type='file']").first
     if await resume_input.count() > 0 and resume_pdf.exists():
-        await resume_input.set_input_files(str(resume_pdf))
+        await resume_input.set_input_files(str(resume_pdf), timeout=3000)
         completed.append("resume_upload")
 
     if cover_letter_pdf and cover_letter_pdf.exists():
         cl_input = page.locator("input[type='file'][name*='cover' i]").first
         if await cl_input.count() > 0:
-            await cl_input.set_input_files(str(cover_letter_pdf))
+            await cl_input.set_input_files(str(cover_letter_pdf), timeout=3000)
             completed.append("cover_letter_upload")
 
     # Check for any unfilled required text/select/textarea fields
