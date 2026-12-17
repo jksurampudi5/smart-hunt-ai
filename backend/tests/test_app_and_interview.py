@@ -73,6 +73,7 @@ def test_bulk_decision_and_batch_submit_gate(tmp_path):
     assert res["updated"] == 1
 
     client = TestClient(app)
+    assert client.get("/api/resumes/bulk-review").status_code == 200
     resp = client.post("/api/applications/batch-submit?dry_run=false")
     assert resp.status_code == 400
     assert "confirm_batch=true" in resp.json()["detail"]

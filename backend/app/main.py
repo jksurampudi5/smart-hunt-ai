@@ -169,6 +169,11 @@ def api_list_resumes():
     return {"resumes": [dict(r) for r in rows]}
 
 
+@app.get("/api/resumes/bulk-review")
+def api_bulk_review():
+    return {"items": list_bulk_review_items()}
+
+
 @app.get("/api/resumes/{resume_id}")
 def api_get_resume(resume_id: int):
     with get_db() as conn:
@@ -257,11 +262,6 @@ class BulkDecisionRequest(BaseModel):
     job_ids: list[int]
     action: str
     notes: str = ""
-
-
-@app.get("/api/resumes/bulk-review")
-def api_bulk_review():
-    return {"items": list_bulk_review_items()}
 
 
 @app.post("/api/applications/bulk-decision")
