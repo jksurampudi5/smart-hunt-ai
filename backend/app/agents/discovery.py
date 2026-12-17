@@ -42,8 +42,23 @@ ROLE_KEYWORDS = [
 ]
 
 EXCLUDED_ROLE_KEYWORDS = [
-    "data analyst", "business analyst", "ml researcher", "frontend",
-    "data scientist", "recruiter", "account executive", "sales",
+    "manager",
+    "architect",
+    "director",
+    "vp",
+    "vice president",
+    "head of",
+    "lead ",
+    "principal",
+    "staff ",
+    "data analyst",
+    "business analyst",
+    "ml researcher",
+    "frontend",
+    "data scientist",
+    "recruiter",
+    "account executive",
+    "sales",
 ]
 
 
@@ -145,13 +160,27 @@ def parse_lever_jobs(company: str, payload: list[dict[str, Any]]) -> list[JobCre
     return results
 
 
+def _exceeds_max_experience(exp_text: str, description: str) -> bool:
+    combined = f"{exp_text} {description}"
+    for m in re.finditer(r"(\d+)\s*\+?\s*(?:[-–to]+\s*\d+\s*)?\+?\s*years?", combined, re.IGNORECASE):
+        if int(m.group(1)) >= 6:
+            return True
+    return False
+
+
 def save_jobs(jobs: list[JobCreate], db_path: Path | None = None) -> dict[str, int]:
     inserted = 0
     duplicates = 0
     skipped_invalid = 0
     with get_db(db_path) as conn:
         for job in jobs:
-            if not job.apply_url or not job.apply_url.startswith("http") or not job.description.strip():
+            if (
+                not is_relevant_role(job.title)
+                or _exceeds_max_experience(job.experience_required, job.description)
+                or not job.apply_url
+                or not job.apply_url.startswith("http")
+                or not job.description.strip()
+            ):
                 skipped_invalid += 1
                 continue
             d_hash = compute_dedup_hash(job.company, job.title, job.apply_url)

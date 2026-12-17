@@ -66,3 +66,21 @@ def test_parse_lever_jobs():
     assert jobs[0].work_arrangement == "Remote"
     assert "dbt" in jobs[0].required_skills
     assert "aws s3" in jobs[0].required_skills
+
+
+def test_blocks_manager_architect_and_6plus_years(tmp_path):
+    db_file = tmp_path / "test_excl.db"
+    init_db(db_file)
+    payload = {
+        "jobs": [
+            {"id": 1, "title": "Senior Manager - Technical Solutions (Big Data / AI)", "location": {"name": "Bengaluru"}, "content": "<p>8+ years experience.</p>", "absolute_url": "https://ex.com/1"},
+            {"id": 2, "title": "Specialist Solutions Architect - Data Engineering", "location": {"name": "Remote"}, "content": "<p>4 years experience.</p>", "absolute_url": "https://ex.com/2"},
+            {"id": 3, "title": "Data Engineer", "location": {"name": "Hyderabad"}, "content": "<p>Requires 7+ years in PySpark.</p>", "absolute_url": "https://ex.com/3"},
+            {"id": 4, "title": "Data Engineer", "location": {"name": "Hyderabad"}, "content": "<p>Requires 3-5 years in PySpark and SQL.</p>", "absolute_url": "https://ex.com/4"},
+        ]
+    }
+    parsed = parse_greenhouse_jobs("Acme", payload)
+    assert len(parsed) == 2  # Manager and Architect dropped by is_relevant_role
+    stats = save_jobs(parsed, db_file)
+    assert stats["inserted"] == 1  # 7+ years dropped by save_jobs
+    assert stats["skipped_invalid"] == 1

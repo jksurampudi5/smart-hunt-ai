@@ -190,6 +190,7 @@ def list_bulk_review_items(db_path: Path | None = None) -> list[dict[str, Any]]:
             JOIN jobs j ON r.job_id = j.id
             LEFT JOIN applications a ON a.job_id = j.id
             WHERE r.id IN (SELECT MAX(id) FROM resume_versions GROUP BY job_id)
+              AND (j.match_score IS NULL OR j.match_score > 0)
             ORDER BY j.match_score DESC
             """
         ).fetchall()
