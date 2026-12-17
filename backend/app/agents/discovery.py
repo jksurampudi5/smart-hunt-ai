@@ -362,6 +362,7 @@ async def fetch_all_remote_portals() -> tuple[list[JobCreate], list[dict[str, st
             ("workingnomads", "https://www.workingnomads.com/api/exposed_jobs/", lambda r: parse_workingnomads_jobs(r.json())),
             ("himalayas", "https://himalayas.app/jobs/api?limit=50", lambda r: parse_himalayas_jobs(r.json())),
             ("weworkremotely", "https://weworkremotely.com/categories/remote-programming-jobs.rss", lambda r: parse_wwr_rss(r.text)),
+            ("jobspresso", "https://jobspresso.co/feed/", lambda r: [JobCreate(**{**j.model_dump(), "source": "jobspresso"}) for j in parse_wwr_rss(r.text)]),
         ]
         for name, url, parser in endpoints:
             try:

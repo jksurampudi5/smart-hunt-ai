@@ -39,3 +39,33 @@ def test_country_eligibility_and_lead_architect_exclusions():
     lead = score_job({"title": "Lead Data Engineer", "location": "Hyderabad, India", "work_arrangement": "Hybrid", "experience_required": "3 years", "required_skills": ["python", "sql"]}, profile)
     assert lead["eligibility_status"] == "Excluded: Managerial seniority"
     assert lead["overall_match"] == 0.0
+
+
+def test_extended_dashboard_metrics(tmp_path):
+    from backend.app.agents.application import get_dashboard_metrics
+    from backend.app.agents.discovery import parse_greenhouse_jobs, save_jobs
+    from backend.app.agents.matcher import match_all_jobs
+    from backend.app.database import init_db
+
+    db_file = tmp_path / "metrics.db"
+    init_db(db_file)
+    jobs = parse_greenhouse_jobs(
+        "Databricks",
+        {
+            "jobs": [
+                {
+                    "id": 7001,
+                    "title": "Data Engineer",
+                    "location": {"name": "Remote, India"},
+                    "content": "<p>3 years experience in Python, PySpark, SQL.</p>",
+                    "absolute_url": "https://boards.greenhouse.io/databricks/jobs/7001",
+                }
+            ]
+        },
+    )
+    save_jobs(jobs, db_file)
+    match_all_jobs(db_file)
+    m = get_dashboard_metrics(db_file)
+    assert m["indian_jobs"] == 1
+    assert m["remote_india_jobs"] == 1
+    assert m["jobs_2_5_yoe"] == 1
