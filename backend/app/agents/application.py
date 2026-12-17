@@ -98,6 +98,30 @@ def get_dashboard_metrics(db_path: Path | None = None) -> dict[str, Any]:
         experience_unknown = conn.execute(
             "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"eligibility_status\": \"Experience unknown\"%'"
         ).fetchone()[0]
+        indian_jobs = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"country_eligibility\": \"India\"%'"
+        ).fetchone()[0]
+        remote_india_jobs = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE work_arrangement = 'Remote' AND match_details LIKE '%\"country_eligibility\": \"India\"%'"
+        ).fetchone()[0]
+        worldwide_remote_india_jobs = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE work_arrangement = 'Remote' AND match_details LIKE '%\"country_eligibility\": \"Worldwide-India-Eligible\"%'"
+        ).fetchone()[0]
+        hybrid_jobs = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE work_arrangement = 'Hybrid'"
+        ).fetchone()[0]
+        onsite_jobs = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE work_arrangement = 'On-site'"
+        ).fetchone()[0]
+        jobs_2_5_yoe = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE match_details LIKE '%\"experience_status\": \"Suitable\"%'"
+        ).fetchone()[0]
+        action_required = conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE status IN ('Manual Action Required', 'Pending Candidate Information', 'Submission Outcome Unknown')"
+        ).fetchone()[0]
+        failed_applications = conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE status = 'Submission Failed'"
+        ).fetchone()[0]
         prepared = conn.execute(
             "SELECT COUNT(*) FROM applications WHERE status IN ('Resume Generated', 'Ready for Approval')"
         ).fetchone()[0]
@@ -120,6 +144,14 @@ def get_dashboard_metrics(db_path: Path | None = None) -> dict[str, Any]:
         "excluded_experience": excluded_experience,
         "excluded_managerial": excluded_managerial,
         "experience_unknown": experience_unknown,
+        "indian_jobs": indian_jobs,
+        "remote_india_jobs": remote_india_jobs,
+        "worldwide_remote_india_jobs": worldwide_remote_india_jobs,
+        "hybrid_jobs": hybrid_jobs,
+        "onsite_jobs": onsite_jobs,
+        "jobs_2_5_yoe": jobs_2_5_yoe,
+        "action_required": action_required,
+        "failed_applications": failed_applications,
         "applications_prepared": prepared,
         "applications_submitted": submitted,
         "interviews": interviews,

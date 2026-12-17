@@ -37,6 +37,14 @@ interface Metrics {
   excluded_experience?: number;
   excluded_managerial?: number;
   experience_unknown?: number;
+  indian_jobs?: number;
+  remote_india_jobs?: number;
+  worldwide_remote_india_jobs?: number;
+  hybrid_jobs?: number;
+  onsite_jobs?: number;
+  jobs_2_5_yoe?: number;
+  action_required?: number;
+  failed_applications?: number;
   applications_prepared: number;
   applications_submitted: number;
   interviews: number;
@@ -244,6 +252,13 @@ export default function App() {
             <div className="card"><span>Experience Unknown</span><strong>{metrics.experience_unknown ?? 0}</strong></div>
             <div className="card"><span>Excluded: Experience</span><strong>{metrics.excluded_experience ?? 0}</strong></div>
             <div className="card"><span>Excluded: Managerial</span><strong>{metrics.excluded_managerial ?? 0}</strong></div>
+            <div className="card"><span>Indian Jobs</span><strong>{metrics.indian_jobs ?? 0}</strong></div>
+            <div className="card"><span>Remote India</span><strong>{metrics.remote_india_jobs ?? 0}</strong></div>
+            <div className="card"><span>Worldwide Remote (India)</span><strong>{metrics.worldwide_remote_india_jobs ?? 0}</strong></div>
+            <div className="card"><span>Hybrid / On-site</span><strong>{(metrics.hybrid_jobs ?? 0) + (metrics.onsite_jobs ?? 0)}</strong></div>
+            <div className="card"><span>2-5 YOE Suitable</span><strong>{metrics.jobs_2_5_yoe ?? 0}</strong></div>
+            <div className="card"><span>Action Required</span><strong>{metrics.action_required ?? 0}</strong></div>
+            <div className="card"><span>Failed</span><strong>{metrics.failed_applications ?? 0}</strong></div>
             <div className="card"><span>Prepared</span><strong>{metrics.applications_prepared}</strong></div>
             <div className="card"><span>Submitted</span><strong>{metrics.applications_submitted}</strong></div>
             <div className="card"><span>Interviews</span><strong>{metrics.interviews}</strong></div>
