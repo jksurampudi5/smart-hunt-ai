@@ -18,7 +18,12 @@ DEFAULT_SOURCES = [
     {"type": "greenhouse", "token": "groww", "company": "Groww"},
     {"type": "greenhouse", "token": "rubrik", "company": "Rubrik"},
     {"type": "greenhouse", "token": "fivetran", "company": "Fivetran"},
+    {"type": "greenhouse", "token": "twilio", "company": "Twilio"},
+    {"type": "greenhouse", "token": "okta", "company": "Okta"},
+    {"type": "greenhouse", "token": "zscaler", "company": "Zscaler"},
     {"type": "lever", "token": "palantir", "company": "Palantir"},
+    {"type": "lever", "token": "paytm", "company": "Paytm"},
+    {"type": "lever", "token": "meesho", "company": "Meesho"},
 ]
 
 TARGET_SKILLS = [

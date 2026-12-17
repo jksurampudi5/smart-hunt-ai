@@ -274,7 +274,7 @@ def passes_standing_authorization(
     if details.get("eligibility_status") != "Eligible":
         return False, f"Eligibility is {details.get('eligibility_status', 'Unknown')}"
     if details.get("experience_status") != "Suitable":
-        return False, f"Experience status is {details.get('experience_status', 'Unknown')} (requires 2-5 yrs)"
+        return False, f"Experience status is {details.get('experience_status', 'Unknown')} (requires 2-4 yrs)"
     if float(job.get("match_score") or 0) < 75.0:
         return False, f"Match score {job.get('match_score')}% < 75%"
 

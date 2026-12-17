@@ -59,9 +59,9 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
                 "reasons": [f"Excluded: Managerial seniority ({kw})"],
             }
 
-    # Hard eligibility filter 2: Minimum experience > 5 years
-    if min_yrs is not None and min_yrs > 5:
-        reason = f"Requires {min_yrs}+ years (acceptable range: 2-5 years)"
+    # Hard eligibility filter 2: Minimum experience > 4 years (2-4 years acceptable)
+    if min_yrs is not None and min_yrs > 4:
+        reason = f"Requires {min_yrs}+ years (acceptable range: 2-4 years)"
         return {
             "overall_match": 0.0,
             "eligibility_status": "Excluded: Experience mismatch",
