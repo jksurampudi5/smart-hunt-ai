@@ -23,6 +23,7 @@ from .agents.browser_prep import (
 )
 from .agents.discovery import (
     DEFAULT_SOURCES,
+    fetch_all_remote_portals,
     fetch_greenhouse_board,
     fetch_lever_board,
     save_jobs,
@@ -90,6 +91,9 @@ async def discover_jobs():
                 all_jobs.extend(await fetch_lever_board(src["token"], src["company"]))
         except Exception as exc:
             errors.append({"source": src["company"], "error": str(exc)})
+    remote_jobs, remote_errors = await fetch_all_remote_portals()
+    all_jobs.extend(remote_jobs)
+    errors.extend(remote_errors)
     stats = save_jobs(all_jobs)
     matched = match_all_jobs()
     return {"discovered": len(all_jobs), **stats, "matched": matched, "errors": errors}

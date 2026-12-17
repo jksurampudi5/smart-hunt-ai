@@ -2,8 +2,8 @@ name: Smart Hunt AI - Hourly Job Hunt
 
 on:
   schedule:
-    # Runs at :17 past every hour UTC (:47 past every hour IST, UTC+5:30)
-    - cron: "17 * * * *"
+    # Runs every 10 minutes UTC (best-effort on GitHub Actions; may experience queue delays)
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 concurrency:
