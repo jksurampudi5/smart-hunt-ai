@@ -114,7 +114,9 @@ export default function App() {
       if (bRes.ok) setBulkItems((await bRes.json()).items || []);
       if (sRes.ok) setScheduler(await sRes.json());
     } catch {
-      setStatusMsg("Backend offline. Run ./scripts/smarthunt.sh start");
+      setStatusMsg(
+        "Static mode: local backend (127.0.0.1:8000) is not connected. View cloud data in private repo smart-hunt-ai-data or run ./scripts/smarthunt.sh start locally."
+      );
     }
   };
 
