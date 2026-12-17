@@ -16,6 +16,7 @@ from backend.app.agents.browser_prep import (
 
 from backend.app.agents.discovery import (
     DEFAULT_SOURCES,
+    fetch_all_remote_portals,
     fetch_greenhouse_board,
     fetch_lever_board,
     save_jobs,
@@ -84,6 +85,10 @@ async def run_hourly_cycle(db_path: Path | None = None) -> dict[str, Any]:
                     all_jobs.extend(await fetch_lever_board(src["token"], src["company"]))
             except Exception as exc:
                 errors.append({"source": src["company"], "error": str(exc)})
+
+        remote_jobs, remote_errors = await fetch_all_remote_portals()
+        all_jobs.extend(remote_jobs)
+        errors.extend(remote_errors)
 
         stats = save_jobs(all_jobs, db_path=db_path)
         match_all_jobs(db_path=db_path)

@@ -19,6 +19,7 @@ type Section = (typeof SECTIONS)[number];
 
 interface Job {
   id: number;
+  source?: string;
   title: string;
   company: string;
   location: string;
@@ -86,6 +87,8 @@ export default function App() {
   const [profile, setProfile] = useState<Record<string, string>>({});
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [locationFilter, setLocationFilter] = useState("");
+  const [arrangementFilter, setArrangementFilter] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
   const [minScore, setMinScore] = useState(0);
   const [statusMsg, setStatusMsg] = useState("");
 
@@ -196,8 +199,10 @@ export default function App() {
 
   const filteredJobs = jobs.filter((j) => {
     const locOk = !locationFilter || j.location.toLowerCase().includes(locationFilter.toLowerCase());
+    const arrOk = !arrangementFilter || j.work_arrangement.toLowerCase() === arrangementFilter.toLowerCase();
+    const srcOk = !sourceFilter || (j.source || "").toLowerCase().includes(sourceFilter.toLowerCase());
     const scoreOk = (j.match_score ?? 0) >= minScore;
-    return locOk && scoreOk;
+    return locOk && arrOk && srcOk && scoreOk;
   });
 
   return (
@@ -301,6 +306,21 @@ export default function App() {
                 placeholder="Filter by location (Hyderabad, Bangalore, Remote)..."
                 value={locationFilter}
                 onChange={(e) => setLocationFilter(e.target.value)}
+              />
+              <select
+                value={arrangementFilter}
+                onChange={(e) => setArrangementFilter(e.target.value)}
+                style={{ padding: "8px", borderRadius: "6px", background: "#1e293b", color: "#fff", border: "1px solid #334155" }}
+              >
+                <option value="">All Arrangements</option>
+                <option value="Remote">Remote</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="On-site">On-site</option>
+              </select>
+              <input
+                placeholder="Portal (greenhouse, remoteok, remotive...)"
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
               />
               <input
                 type="number"

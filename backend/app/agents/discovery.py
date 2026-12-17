@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -202,3 +203,171 @@ async def fetch_lever_board(board_token: str, company_name: str) -> list[JobCrea
         resp = await client.get(url)
         resp.raise_for_status()
         return parse_lever_jobs(company_name, resp.json())
+
+
+def infer_country_eligibility(location: str, description: str = "") -> str:
+    combined = f"{location} {description}".lower()
+    if any(k in combined for k in ["hyderabad", "bangalore", "bengaluru", "india", "chennai", "pune", "mumbai", "gurgaon", "noida", "delhi"]):
+        return "India"
+    if any(k in combined for k in ["us only", "usa only", "united states only", "u.s. only", "must be located in the us", "authorized to work in the us", "eu only", "uk only", "canada only", "latam only", "emea only"]):
+        return "Restricted-Non-India"
+    if any(k in combined for k in ["worldwide", "anywhere", "global", "apac", "asia"]):
+        return "Worldwide-India-Eligible"
+    return "Unknown"
+
+
+def parse_remoteok_jobs(payload: list[dict[str, Any]]) -> list[JobCreate]:
+    results: list[JobCreate] = []
+    for item in payload:
+        if not isinstance(item, dict) or not item.get("position"):
+            continue
+        title = item.get("position", "")
+        if not is_relevant_role(title):
+            continue
+        loc = item.get("location", "Remote")
+        desc = clean_html(item.get("description", ""))
+        results.append(
+            JobCreate(
+                external_id=str(item.get("id", "")),
+                source="remoteok",
+                title=title,
+                company=item.get("company", "Unknown"),
+                location=loc,
+                work_arrangement="Remote",
+                experience_required=extract_experience(desc),
+                required_skills=extract_skills(desc + " " + " ".join(item.get("tags") or [])),
+                description=desc,
+                apply_url=item.get("url", ""),
+                posted_date=item.get("date"),
+            )
+        )
+    return results
+
+
+def parse_remotive_jobs(payload: dict[str, Any]) -> list[JobCreate]:
+    results: list[JobCreate] = []
+    for item in payload.get("jobs", []):
+        title = item.get("title", "")
+        if not is_relevant_role(title):
+            continue
+        loc = item.get("candidate_required_location", "Remote")
+        desc = clean_html(item.get("description", ""))
+        results.append(
+            JobCreate(
+                external_id=str(item.get("id", "")),
+                source="remotive",
+                title=title,
+                company=item.get("company_name", "Unknown"),
+                location=loc,
+                work_arrangement="Remote",
+                experience_required=extract_experience(desc),
+                required_skills=extract_skills(desc),
+                description=desc,
+                apply_url=item.get("url", ""),
+                posted_date=item.get("publication_date"),
+            )
+        )
+    return results
+
+
+def parse_workingnomads_jobs(payload: list[dict[str, Any]]) -> list[JobCreate]:
+    results: list[JobCreate] = []
+    for item in payload:
+        title = item.get("title", "")
+        if not is_relevant_role(title):
+            continue
+        loc = item.get("location", "Remote")
+        desc = clean_html(item.get("description", ""))
+        results.append(
+            JobCreate(
+                external_id=str(item.get("id", item.get("url", ""))),
+                source="workingnomads",
+                title=title,
+                company=item.get("company_name", "Unknown"),
+                location=loc,
+                work_arrangement="Remote",
+                experience_required=extract_experience(desc),
+                required_skills=extract_skills(desc),
+                description=desc,
+                apply_url=item.get("url", ""),
+                posted_date=item.get("pub_date"),
+            )
+        )
+    return results
+
+
+def parse_himalayas_jobs(payload: dict[str, Any]) -> list[JobCreate]:
+    results: list[JobCreate] = []
+    for item in payload.get("jobs", []):
+        title = item.get("title", "")
+        if not is_relevant_role(title):
+            continue
+        loc = ", ".join(item.get("locationRestrictions") or []) or "Remote"
+        desc = clean_html(item.get("description", ""))
+        results.append(
+            JobCreate(
+                external_id=str(item.get("guid", "")),
+                source="himalayas",
+                title=title,
+                company=item.get("companyName", "Unknown"),
+                location=loc,
+                work_arrangement="Remote",
+                experience_required=extract_experience(desc),
+                required_skills=extract_skills(desc),
+                description=desc,
+                apply_url=item.get("applicationLink") or item.get("guid", ""),
+                posted_date=str(item.get("pubDate", "")) if item.get("pubDate") else None,
+            )
+        )
+    return results
+
+
+def parse_wwr_rss(xml_text: str) -> list[JobCreate]:
+    results: list[JobCreate] = []
+    root = ET.fromstring(xml_text)
+    for item in root.findall("./channel/item"):
+        raw_title = item.findtext("title") or ""
+        company, title = (raw_title.split(":", 1) + [""])[:2] if ":" in raw_title else ("WeWorkRemotely", raw_title)
+        title = title.strip()
+        if not is_relevant_role(title):
+            continue
+        desc = clean_html(item.findtext("description") or "")
+        link = item.findtext("link") or ""
+        results.append(
+            JobCreate(
+                external_id=link,
+                source="weworkremotely",
+                title=title,
+                company=company.strip(),
+                location=item.findtext("region") or "Remote",
+                work_arrangement="Remote",
+                experience_required=extract_experience(desc),
+                required_skills=extract_skills(desc),
+                description=desc,
+                apply_url=link,
+                posted_date=item.findtext("pubDate"),
+            )
+        )
+    return results
+
+
+async def fetch_all_remote_portals() -> tuple[list[JobCreate], list[dict[str, str]]]:
+    jobs: list[JobCreate] = []
+    errors: list[dict[str, str]] = []
+    headers = {"User-Agent": "SmartHuntAI/1.0"}
+    async with httpx.AsyncClient(timeout=15.0, headers=headers, follow_redirects=True) as client:
+        endpoints = [
+            ("remoteok", "https://remoteok.com/api", lambda r: parse_remoteok_jobs(r.json())),
+            ("remotive", "https://remotive.com/api/remote-jobs?search=data%20engineer", lambda r: parse_remotive_jobs(r.json())),
+            ("workingnomads", "https://www.workingnomads.com/api/exposed_jobs/", lambda r: parse_workingnomads_jobs(r.json())),
+            ("himalayas", "https://himalayas.app/jobs/api?limit=50", lambda r: parse_himalayas_jobs(r.json())),
+            ("weworkremotely", "https://weworkremotely.com/categories/remote-programming-jobs.rss", lambda r: parse_wwr_rss(r.text)),
+        ]
+        for name, url, parser in endpoints:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+                jobs.extend(parser(resp))
+            except Exception as exc:
+                errors.append({"source": name, "error": str(exc)})
+    return jobs, errors

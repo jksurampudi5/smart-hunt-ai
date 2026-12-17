@@ -5,18 +5,27 @@ from typing import Any
 
 from ..config import settings
 from ..database import get_db
+from .discovery import infer_country_eligibility
 
 
 MANAGERIAL_EXCLUDES = [
+    "data engineering manager",
     "senior manager",
     "engineering manager",
     "technical manager",
+    "data architect",
+    "cloud architect",
+    "solution architect",
+    "technical architect",
+    "principal architect",
+    "enterprise architect",
+    "lead data engineer",
+    "principal data engineer",
+    "staff data engineer",
     "director",
     "vp",
     "vice president",
     "head of",
-    "principal architect",
-    "enterprise architect",
 ]
 
 
@@ -59,9 +68,9 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
                 "reasons": [f"Excluded: Managerial seniority ({kw})"],
             }
 
-    # Hard eligibility filter 2: Minimum experience > 4 years (2-4 years acceptable)
-    if min_yrs is not None and min_yrs > 4:
-        reason = f"Requires {min_yrs}+ years (acceptable range: 2-4 years)"
+    # Hard eligibility filter 2: Minimum experience > 5 years (acceptable: 2-5 years)
+    if min_yrs is not None and min_yrs > 5:
+        reason = f"Requires {min_yrs}+ years (acceptable range: 2-5 years)"
         return {
             "overall_match": 0.0,
             "eligibility_status": "Excluded: Experience mismatch",
@@ -70,6 +79,23 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
             "skills_missing": [],
             "experience_status": "Above target",
             "experience_mismatch": reason,
+            "eligibility_concerns": [reason],
+            "reasons": [f"Excluded: {reason}"],
+        }
+
+    # Hard eligibility filter 3: Country restriction (must allow India)
+    country_elig = infer_country_eligibility(job.get("location") or "", job.get("description") or "")
+    if country_elig == "Restricted-Non-India":
+        reason = f"Country restricted ({job.get('location') or 'Non-India'})"
+        return {
+            "overall_match": 0.0,
+            "eligibility_status": "Excluded: Country restriction",
+            "exclusion_reason": reason,
+            "country_eligibility": country_elig,
+            "skills_matched": [],
+            "skills_missing": [],
+            "experience_status": "Excluded",
+            "experience_mismatch": None,
             "eligibility_concerns": [reason],
             "reasons": [f"Excluded: {reason}"],
         }
@@ -124,8 +150,19 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
         eligibility_concerns.append(f"Location '{job.get('location')}' is outside Hyderabad/Bangalore/Remote")
 
     overall = round(min(100.0, skill_score + role_score + loc_score + exp_score), 1)
+    if overall >= 85:
+        match_category = "Excellent match"
+    elif overall >= 70:
+        match_category = "Good match"
+    elif overall >= 55:
+        match_category = "Moderate match"
+    else:
+        match_category = "Low match"
+
     reasons = [
         f"Eligibility: {eligibility_status}",
+        f"Category: {match_category}",
+        f"Country Eligibility: {country_elig}",
         f"Matched {len(matched)}/{len(req_skills)} required skills",
         f"Role fit: {job.get('title')}",
         f"Experience: {exp_status}",
@@ -134,6 +171,8 @@ def score_job(job: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "overall_match": overall,
+        "match_category": match_category,
+        "country_eligibility": country_elig,
         "eligibility_status": eligibility_status,
         "exclusion_reason": None,
         "skills_matched": matched,
